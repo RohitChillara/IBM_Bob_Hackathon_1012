@@ -547,7 +547,7 @@ Every paper card in the `GET /api/papers` response has `domain` and `subdomain` 
 ## Configuration (`.env`)
 
 ```env
-GROQ_API_KEY=gsk_...
+API_KEY=                     # your LLM provider key (Groq, OpenAI, Anthropic, etc.)
 NEWS_API_KEY=...           # optional — HN is the free fallback
 DB_PATH=./data/trends.db
 REFRESH_INTERVAL_HOURS=6
@@ -561,7 +561,7 @@ All env vars are loaded via `pydantic_settings.BaseSettings` in [`config.py`](sr
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", ...)
 
-    groq_api_key: str = ""          # required at runtime — set in .env / environment
+    api_key: str = ""               # set API_KEY in .env — LangChain picks the provider
     news_api_key: str = ""          # optional — HackerNews used as fallback
     db_path: str = "./data/trends.db"
     refresh_interval_hours: int = 6
@@ -630,7 +630,7 @@ H+3:30 ── H+4:00   ALL    End-to-end demo run, fix critical bugs, prep prese
 
 **H+0:30 → H+1:00 — Segment A (Models & Config)**
 - Write `models.py`: `Mention`, `Metric`, `ArticleInsight`, `Article` Pydantic models
-- Write `config.py`: load `GROQ_API_KEY`, `DB_PATH` from `.env`
+- Write `config.py`: load `API_KEY`, `DB_PATH` from `.env`
 - **Share `models.py` with the team immediately** — this is the shared contract
 
 **H+1:00 → H+1:20 — Segment B (Storage)**
@@ -685,7 +685,7 @@ H+3:30 ── H+4:00   ALL    End-to-end demo run, fix critical bugs, prep prese
 - Write `api/summarise.py`: `POST /api/summarise`
   1. Query DuckDB for aggregate stats matching the requested `context` + `date_range_days`
   2. Build a prompt: *"Given these stats: {data}, write a 2–3 sentence plain English summary for a business reader."*
-  3. Call Groq (reuse `config.settings.groq_api_key`) and stream the response back
+  3. Call the LLM via `init_chat_model` (key comes from `API_KEY` in `.env`) and stream the response back
   4. Return `SummariseResponse(summary=..., data_points=...)`
 - Wire the `summarise_data` agent tool to call this logic directly (no HTTP round-trip)
 
@@ -715,7 +715,7 @@ H+3:30 ── H+4:00   ALL    End-to-end demo run, fix critical bugs, prep prese
 ### Kickoff Checklist (H+0:00 — H+0:30, all together)
 - [ ] Clone repo and run `uv sync` on all machines
 - [ ] Run `uv add fastapi uvicorn langchain langchain-groq pydantic pydantic-settings httpx duckdb`
-- [ ] Rohit creates `.env.example`, everyone copies to `.env` and fills in `GROQ_API_KEY`
+- [ ] Rohit creates `.env.example`, everyone copies to `.env` and fills in `API_KEY`
 - [ ] Agree and write down the two JSON response shapes (trends + papers) — Narasimha leads this
 - [ ] Each person creates their own git branch: `rohit/data-pipeline`, `narasimha/api`, `sohan/frontend`
 - [ ] Integration merge point agreed: **H+2:00 into `main`**

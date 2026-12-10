@@ -8,13 +8,16 @@ Pipeline:
     ChatPromptTemplate  (system: role + JSON schema instruction)
         │
         ▼
-    ChatGroq(model="llama-3.3-70b-versatile", temperature=0)
+    init_chat_model(settings.llm_model, temperature=0)
         │  response_format={"type": "json_object"}
         ▼
     PydanticOutputParser(pydantic_object=ArticleInsight)
         │
         ▼
     ArticleInsight (validated Pydantic object)
+
+The LLM provider is resolved from settings.llm_model at startup — change LLM_MODEL
+in .env to swap providers without touching this file.
 
 If Pydantic validation fails (bad LLM output), the article is flagged and skipped —
 it does not enter the database.
@@ -24,10 +27,9 @@ from __future__ import annotations
 
 import logging
 
+from langchain.chat_models import init_chat_model
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import PydanticOutputParser
-from langchain_groq import ChatGroq
-from pydantic import SecretStr
 
 from ibm_bob_hackathon_1012.config import settings
 from ibm_bob_hackathon_1012.models import Article, ArticleInsight, DOMAIN_SUBDOMAIN_MAP
@@ -70,21 +72,21 @@ _prompt = ChatPromptTemplate.from_messages(
 )
 
 # ---------------------------------------------------------------------------
-# LLM
+# Chain — built lazily on first call so the API key is not required at import time
 # ---------------------------------------------------------------------------
 
-_llm = ChatGroq(
-    model="llama-3.3-70b-versatile",
-    temperature=0,
-    model_kwargs={"response_format": {"type": "json_object"}},
-    api_key=SecretStr(settings.groq_api_key),
-)
+_chain = None
 
-# ---------------------------------------------------------------------------
-# Chain
-# ---------------------------------------------------------------------------
-
-_chain = _prompt | _llm | _parser
+def _get_chain():
+    global _chain
+    if _chain is None:
+        llm = init_chat_model(
+            settings.llm_model,
+            temperature=0,
+            model_kwargs={"response_format": {"type": "json_object"}},
+        )
+        _chain = _prompt | llm | _parser
+    return _chain
 
 # ---------------------------------------------------------------------------
 # Public interface
@@ -98,7 +100,7 @@ def extract_insight(article: Article) -> ArticleInsight | None:
     Pydantic validation (the article should be skipped / not persisted).
     """
     try:
-        result: ArticleInsight = _chain.invoke(
+        result: ArticleInsight = _get_chain().invoke(
             {
                 "raw_text": article.raw_text,
                 "format_instructions": _parser.get_format_instructions(),

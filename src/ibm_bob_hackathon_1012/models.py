@@ -201,6 +201,8 @@ class PaperItem(BaseModel):
     summary: str
     topics: list[str]
     sentiment: float
+    domain: str = "other"        # DomainLabel value — used by frontend filter + badges
+    subdomain: str = "other"     # SubDomainLabel value — used by frontend badges
 
 
 class PapersResponse(BaseModel):

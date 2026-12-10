@@ -17,9 +17,11 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from fastapi.responses import JSONResponse
 from pathlib import Path
 
 from ibm_bob_hackathon_1012.storage.db import init_db
+from ibm_bob_hackathon_1012.collectors import scheduler
 from ibm_bob_hackathon_1012.api.trends import router as trends_router
 from ibm_bob_hackathon_1012.api.papers import router as papers_router
 from ibm_bob_hackathon_1012.api.chat import router as chat_router
@@ -27,9 +29,11 @@ from ibm_bob_hackathon_1012.api.chat import router as chat_router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Initialise DB tables on startup."""
+    """Initialise DB tables and start background scheduler on startup."""
     init_db()
+    scheduler.start()
     yield
+    scheduler.stop()
 
 
 app = FastAPI(
@@ -44,7 +48,19 @@ app = FastAPI(
 # ---------------------------------------------------------------------------
 app.include_router(trends_router, prefix="/api")
 app.include_router(papers_router, prefix="/api")
-app.include_router(chat_router, prefix="/api")
+app.include_router(chat_router,   prefix="/api")
+
+
+@app.post("/api/refresh", summary="Trigger an immediate collection run")
+def refresh() -> JSONResponse:
+    """
+    Runs all three collectors (arXiv, NewsAPI, HackerNews) immediately
+    without waiting for the scheduled interval.
+    """
+    import asyncio
+    loop = asyncio.get_event_loop()
+    loop.run_in_executor(None, scheduler.run_now)
+    return JSONResponse({"status": "refresh started"})
 
 # ---------------------------------------------------------------------------
 # Serve the HTML/CSS/JS frontend as static files

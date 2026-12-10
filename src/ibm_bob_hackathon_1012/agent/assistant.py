@@ -12,8 +12,8 @@ import sys
 import json
 from pathlib import Path
 
+from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
-from langchain_groq import ChatGroq
 from langgraph.prebuilt import create_react_agent
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
@@ -118,11 +118,7 @@ async def run_chat_async(message: str, history: list[ChatMessage]) -> ChatRespon
     """
     Async version — run one chat turn through the MCP-backed ReAct agent.
     """
-    llm = ChatGroq(
-        model="llama-3.3-70b-versatile",
-        temperature=0,
-        api_key=settings.groq_api_key,
-    )
+    llm = init_chat_model(settings.llm_model, temperature=0)
 
     async with MultiServerMCPClient(_mcp_server_config()) as mcp_client:
         tools = mcp_client.get_tools()
