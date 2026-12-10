@@ -156,6 +156,18 @@ def get_papers(topic: str = "", domain: str = "", subdomain: str = "", limit: in
             params,
         ).fetchall()
 
+    def _to_list(value) -> list:
+        """Coerce a DuckDB list() aggregate to a Python list regardless of return type."""
+        if isinstance(value, list):
+            return value
+        if isinstance(value, str):
+            try:
+                parsed = json.loads(value)
+                return parsed if isinstance(parsed, list) else []
+            except (json.JSONDecodeError, TypeError):
+                return []
+        return []
+
     papers = [
         PaperItem(
             title=r[0],
@@ -163,7 +175,7 @@ def get_papers(topic: str = "", domain: str = "", subdomain: str = "", limit: in
             published_at=r[2],
             summary=r[3],
             sentiment=r[4],
-            topics=r[5] if isinstance(r[5], list) else [],
+            topics=_to_list(r[5]),
             domain=r[6] or "other",
             subdomain=r[7] or "other",
             source=r[8] or "arxiv",
@@ -219,7 +231,7 @@ def get_mentions_json(entity_type: str = "", limit: int = 15) -> str:
     return json.dumps({"mentions": mentions, "count": len(mentions)})
 
 
-def get_domains() -> "DomainsResponse":
+def get_domains():
     """
     Return paper counts grouped by domain and subdomain.
     Returns empty list when the DB has no data.
@@ -275,7 +287,7 @@ def get_domains_json(domain: str = "") -> str:
     })
 
 
-def get_sentiment() -> "SentimentResponse":
+def get_sentiment():
     """
     Return rolling weekly average sentiment per topic.
     Returns empty labels/datasets when the DB has no data.
@@ -345,7 +357,7 @@ def get_summarise_data(context: str = "", date_range_days: int = 7) -> dict:
             f"SELECT AVG(i.sentiment) FROM article_insights i JOIN articles a ON a.id = i.article_id {where}",
             list(base_params),
         ).fetchone()
-        avg_sentiment = round(avg_row[0] or 0.0, 4)
+        avg_sentiment = round((avg_row[0] if avg_row else None) or 0.0, 4)
 
         domain_row = conn.execute(
             f"""

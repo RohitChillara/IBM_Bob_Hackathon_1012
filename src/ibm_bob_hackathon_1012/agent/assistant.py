@@ -13,10 +13,13 @@ import json
 from pathlib import Path
 from typing import AsyncGenerator
 
+import warnings
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
-from langgraph.prebuilt import create_react_agent
 from langchain_mcp_adapters.client import MultiServerMCPClient
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")
+    from langgraph.prebuilt import create_react_agent
 
 from ibm_bob_hackathon_1012.config import settings
 from ibm_bob_hackathon_1012.models import ChatMessage, ChatResponse, SourceRef, AgentStep
@@ -138,25 +141,36 @@ def _extract_sources(messages: list) -> list[SourceRef]:
     return sources[:10]
 
 
+def _unwrap_exception(exc: BaseException) -> BaseException:
+    """Unwrap the first sub-exception from an ExceptionGroup/BaseExceptionGroup."""
+    if isinstance(exc, BaseExceptionGroup) and exc.exceptions:
+        return _unwrap_exception(exc.exceptions[0])
+    return exc
+
+
 async def run_chat_async(message: str, history: list[ChatMessage]) -> ChatResponse:
     """
     Async version — run one chat turn through the MCP-backed ReAct agent.
     """
-    llm = init_chat_model(
-        settings.llm_model,
-        model_provider=settings.llm_provider,
-        temperature=0,
-    )
+    try:
+        llm = init_chat_model(
+            settings.llm_model,
+            model_provider=settings.llm_provider,
+            temperature=0,
+        )
 
-    mcp_client = MultiServerMCPClient(_mcp_server_config())
-    tools = await mcp_client.get_tools()
-    agent = create_react_agent(llm, tools)
+        mcp_client = MultiServerMCPClient(_mcp_server_config())
+        tools = await mcp_client.get_tools()
+        agent = create_react_agent(llm, tools)
 
-    lc_history = _to_lc_messages(history[-3:])
-    lc_history.append(HumanMessage(content=message))
-    input_messages = [SystemMessage(content=_SYSTEM_PROMPT)] + lc_history
+        lc_history = _to_lc_messages(history[-3:])
+        lc_history.append(HumanMessage(content=message))
+        input_messages = [SystemMessage(content=_SYSTEM_PROMPT)] + lc_history
 
-    result = await agent.ainvoke({"messages": input_messages})
+        result = await agent.ainvoke({"messages": input_messages})
+    except Exception as exc:
+        root = _unwrap_exception(exc)
+        raise RuntimeError(str(root)) from root
 
     # Final AI reply (last message in the trace)
     final_msg = result["messages"][-1]
@@ -195,7 +209,15 @@ async def run_chat_async(message: str, history: list[ChatMessage]) -> ChatRespon
 
         elif msg_type == "ToolMessage":
             tool_name = getattr(msg, "name", "") or ""
-            raw = (getattr(msg, "content", "") or "").strip()
+            content = getattr(msg, "content", "")
+            # content may be a str or a list of content blocks (newer LangChain)
+            if isinstance(content, list):
+                raw = " ".join(
+                    b.get("text", "") if isinstance(b, dict) else str(b)
+                    for b in content
+                ).strip()
+            else:
+                raw = (content or "").strip()
             # Summarise tool output: show first 300 chars to keep UI readable
             summary = raw[:300] + ("…" if len(raw) > 300 else "")
             steps.append(AgentStep(type="tool_result", tool=tool_name, content=summary))
@@ -286,7 +308,14 @@ async def stream_chat_async(
                 if isinstance(output, str):
                     raw = output
                 elif hasattr(output, "content"):
-                    raw = output.content or ""
+                    oc = output.content or ""
+                    if isinstance(oc, list):
+                        raw = " ".join(
+                            b.get("text", "") if isinstance(b, dict) else str(b)
+                            for b in oc
+                        )
+                    else:
+                        raw = oc
                 summary = raw[:300] + ("…" if len(raw) > 300 else "")
                 yield _sse({
                     "type": "step",
@@ -324,4 +353,5 @@ async def stream_chat_async(
         })
 
     except Exception as exc:
-        yield _sse({"type": "error", "message": str(exc)})
+        root = _unwrap_exception(exc)
+        yield _sse({"type": "error", "message": str(root)})
