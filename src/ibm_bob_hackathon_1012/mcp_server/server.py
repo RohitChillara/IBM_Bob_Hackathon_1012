@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from mcp.types import Tool, TextContent
+from mcp.types import Tool, TextContent, CallToolResult
 from pydantic import BaseModel
 
 from ibm_bob_hackathon_1012.storage.db import init_db
@@ -215,7 +215,7 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
         else:
             result = json.dumps({"error": f"Unknown tool: {name}"})
     except Exception as e:
-        return [TextContent(type="text", text=json.dumps({"error": str(e)}), isError=True)]
+        return [TextContent(type="text", text=json.dumps({"error": str(e)}))]
 
     return [TextContent(type="text", text=result)]
 
