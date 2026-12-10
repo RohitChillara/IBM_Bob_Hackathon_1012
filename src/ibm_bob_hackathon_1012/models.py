@@ -31,6 +31,102 @@ TopicLabel = Literal[
     "other",
 ]
 
+# ---------------------------------------------------------------------------
+# Controlled vocabulary — application domains for Agentic AI
+# ---------------------------------------------------------------------------
+
+DomainLabel = Literal[
+    "healthcare",             # clinical decision support, medical research
+    "finance",                # trading, risk analysis, fraud detection
+    "legal",                  # contract review, case research
+    "software_engineering",   # coding assistants, automated testing, DevOps
+    "customer_service",       # support bots, virtual assistants
+    "scientific_research",    # lab automation, literature review, hypothesis gen
+    "education",              # tutoring, personalised learning
+    "cybersecurity",          # threat detection, vulnerability analysis
+    "manufacturing",          # process optimisation, predictive maintenance
+    "general_research",       # cross-domain / academic AI research
+    "other",
+]
+
+# ---------------------------------------------------------------------------
+# Controlled vocabulary — sub-domains per industry domain
+# Valid pairings are documented in DOMAIN_SUBDOMAIN_MAP below.
+# ---------------------------------------------------------------------------
+
+SubDomainLabel = Literal[
+    # healthcare
+    "clinical_decision_support",
+    "drug_discovery",
+    "medical_imaging",
+    "patient_monitoring",
+    "administrative_automation",
+    # finance
+    "algorithmic_trading",
+    "fraud_detection",
+    "risk_assessment",
+    "regulatory_compliance",
+    "wealth_management",
+    # legal
+    "contract_review",
+    "legal_research",
+    "compliance_monitoring",
+    "litigation_support",
+    # software_engineering
+    "code_generation",
+    "automated_testing",
+    "devops_automation",
+    "code_review",
+    "documentation",
+    # customer_service
+    "conversational_agents",
+    "ticket_routing",
+    "sentiment_analysis",
+    "self_service_automation",
+    # scientific_research
+    "literature_review",
+    "hypothesis_generation",
+    "lab_automation",
+    "data_analysis",
+    # education
+    "personalised_tutoring",
+    "assessment_generation",
+    "student_support",
+    "curriculum_design",
+    # cybersecurity
+    "threat_detection",
+    "vulnerability_analysis",
+    "incident_response",
+    "phishing_simulation",
+    # manufacturing
+    "predictive_maintenance",
+    "process_optimisation",
+    "quality_control",
+    "supply_chain_planning",
+    # general_research
+    "systematic_review",
+    "knowledge_graph_construction",
+    "experimental_design",
+    "benchmarking",
+    # other
+    "other",
+]
+
+# Map used in LLM prompts to constrain subdomain choices per domain.
+DOMAIN_SUBDOMAIN_MAP: dict[str, list[str]] = {
+    "healthcare":          ["clinical_decision_support", "drug_discovery", "medical_imaging", "patient_monitoring", "administrative_automation"],
+    "finance":             ["algorithmic_trading", "fraud_detection", "risk_assessment", "regulatory_compliance", "wealth_management"],
+    "legal":               ["contract_review", "legal_research", "compliance_monitoring", "litigation_support"],
+    "software_engineering":["code_generation", "automated_testing", "devops_automation", "code_review", "documentation"],
+    "customer_service":    ["conversational_agents", "ticket_routing", "sentiment_analysis", "self_service_automation"],
+    "scientific_research": ["literature_review", "hypothesis_generation", "lab_automation", "data_analysis"],
+    "education":           ["personalised_tutoring", "assessment_generation", "student_support", "curriculum_design"],
+    "cybersecurity":       ["threat_detection", "vulnerability_analysis", "incident_response", "phishing_simulation"],
+    "manufacturing":       ["predictive_maintenance", "process_optimisation", "quality_control", "supply_chain_planning"],
+    "general_research":    ["systematic_review", "knowledge_graph_construction", "experimental_design", "benchmarking"],
+    "other":               ["other"],
+}
+
 EntityType = Literal["FRAMEWORK", "ORGANISATION", "RESEARCHER", "CONCEPT"]
 
 # ---------------------------------------------------------------------------
@@ -57,6 +153,8 @@ class Metric(BaseModel):
 class ArticleInsight(BaseModel):
     """Structured insight extracted from a single article by the LLM."""
     topics: list[TopicLabel]
+    domain: DomainLabel = "other"               # primary application domain
+    subdomain: SubDomainLabel = "other"         # specific area within that domain
     sentiment: float = Field(ge=-1.0, le=1.0)   # -1 = negative, +1 = positive
     mentions: list[Mention] = Field(default_factory=list)
     metrics: list[Metric] = Field(default_factory=list)
@@ -103,11 +201,64 @@ class PaperItem(BaseModel):
     summary: str
     topics: list[str]
     sentiment: float
+    domain: str = "other"        # DomainLabel value — used by frontend filter + badges
+    subdomain: str = "other"     # SubDomainLabel value — used by frontend badges
+    source: str = "arxiv"        # arxiv | newsapi | hackernews
 
 
 class PapersResponse(BaseModel):
     """Response shape for GET /api/papers"""
     papers: list[PaperItem]
+
+
+class SubdomainCount(BaseModel):
+    """Subdomain count within a domain."""
+    subdomain: str
+    count: int
+
+
+class DomainCount(BaseModel):
+    """Domain count with nested subdomain breakdown."""
+    domain: str
+    count: int
+    subdomains: list[SubdomainCount]
+
+
+class DomainsResponse(BaseModel):
+    """Response shape for GET /api/domains"""
+    domains: list[DomainCount]
+
+
+class SentimentDataset(BaseModel):
+    """One topic's weekly average sentiment time-series."""
+    topic: str
+    sentiments: list[float]
+
+
+class SentimentResponse(BaseModel):
+    """Response shape for GET /api/sentiment"""
+    labels: list[str]            # week strings e.g. ["2024-50", ...]
+    datasets: list[SentimentDataset]
+
+
+class SummariseRequest(BaseModel):
+    """Request body for POST /api/summarise"""
+    context: str = ""            # domain label or free-text context
+    date_range_days: int = Field(default=7, ge=1, le=90)
+
+
+class SummariseDataPoints(BaseModel):
+    """Key stats extracted from the DB for the summary."""
+    total_papers: int
+    top_domain: str
+    top_subdomain: str
+    avg_sentiment: float
+
+
+class SummariseResponse(BaseModel):
+    """Response body for POST /api/summarise"""
+    summary: str
+    data_points: SummariseDataPoints
 
 
 # ---------------------------------------------------------------------------

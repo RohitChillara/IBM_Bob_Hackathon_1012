@@ -12,8 +12,8 @@ import sys
 import json
 from pathlib import Path
 
+from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage, AIMessage, SystemMessage
-from langchain_groq import ChatGroq
 from langgraph.prebuilt import create_react_agent
 from langchain_mcp_adapters.client import MultiServerMCPClient
 
@@ -118,21 +118,21 @@ async def run_chat_async(message: str, history: list[ChatMessage]) -> ChatRespon
     """
     Async version — run one chat turn through the MCP-backed ReAct agent.
     """
-    llm = ChatGroq(
-        model="llama-3.3-70b-versatile",
+    llm = init_chat_model(
+        settings.llm_model,
+        model_provider=settings.llm_provider,
         temperature=0,
-        api_key=settings.groq_api_key,
     )
 
-    async with MultiServerMCPClient(_mcp_server_config()) as mcp_client:
-        tools = mcp_client.get_tools()
-        agent = create_react_agent(llm, tools)
+    mcp_client = MultiServerMCPClient(_mcp_server_config())
+    tools = await mcp_client.get_tools()
+    agent = create_react_agent(llm, tools)
 
-        lc_history = _to_lc_messages(history)
-        lc_history.append(HumanMessage(content=message))
-        input_messages = [SystemMessage(content=_SYSTEM_PROMPT)] + lc_history
+    lc_history = _to_lc_messages(history[-3:])
+    lc_history.append(HumanMessage(content=message))
+    input_messages = [SystemMessage(content=_SYSTEM_PROMPT)] + lc_history
 
-        result = await agent.ainvoke({"messages": input_messages})
+    result = await agent.ainvoke({"messages": input_messages})
 
     # Final AI reply
     final_msg = result["messages"][-1]
@@ -154,23 +154,3 @@ async def run_chat_async(message: str, history: list[ChatMessage]) -> ChatRespon
     )
 
 
-def run_chat(message: str, history: list[ChatMessage]) -> ChatResponse:
-    """
-    Sync wrapper around run_chat_async — called from the FastAPI endpoint.
-    FastAPI runs in an event loop so we use asyncio.run() only when there
-    is no running loop; otherwise we rely on the caller being async.
-    """
-    import asyncio
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        loop = None
-
-    if loop and loop.is_running():
-        # We're inside FastAPI's event loop — schedule as a coroutine task
-        import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor() as pool:
-            future = pool.submit(asyncio.run, run_chat_async(message, history))
-            return future.result()
-    else:
-        return asyncio.run(run_chat_async(message, history))
