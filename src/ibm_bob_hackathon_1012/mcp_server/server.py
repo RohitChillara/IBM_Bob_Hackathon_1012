@@ -18,6 +18,10 @@ Tools exposed:
 import asyncio
 import json
 import sys
+import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
+
+import httpx
 
 # Ensure the package is importable when run as __main__
 import os
@@ -66,10 +70,6 @@ _ARXIV_NS  = {
 
 
 async def _search_arxiv(query: str, max_results: int = 10) -> str:
-    import httpx
-    import xml.etree.ElementTree as ET
-    from datetime import datetime, timezone
-
     max_results = min(max_results, 25)
     params = {
         "search_query": f"all:{query}",
@@ -86,7 +86,12 @@ async def _search_arxiv(query: str, max_results: int = 10) -> str:
     except httpx.HTTPError as e:
         return json.dumps({"error": f"arXiv request failed: {e}"})
 
-    root = ET.fromstring(resp.text)
+    # Issue 3: guard against non-XML responses (rate-limit pages, HTML errors, etc.)
+    try:
+        root = ET.fromstring(resp.text)
+    except ET.ParseError as e:
+        return json.dumps({"error": f"arXiv response could not be parsed: {e}"})
+
     entries = root.findall("atom:entry", _ARXIV_NS)
 
     # Lazy imports to avoid circular dependency at module level
@@ -105,7 +110,11 @@ async def _search_arxiv(query: str, max_results: int = 10) -> str:
                 break
         published_str = entry.findtext("atom:published", "", _ARXIV_NS) or ""
 
-        if not title or not url or article_exists(url):
+        if not title or not url:
+            continue
+
+        # Issue 1: article_exists is synchronous DuckDB I/O — run off the event loop
+        if await asyncio.to_thread(article_exists, url):
             continue
 
         try:
@@ -121,14 +130,19 @@ async def _search_arxiv(query: str, max_results: int = 10) -> str:
             raw_text=f"{title}\n\n{abstract}",
         )
 
-        try:
-            article.insight = extract_insight(article)
-            if article.insight is None:
-                continue
-            insert_article(article)
-            added.append({"title": title, "url": url})
-        except Exception:
+        # Issue 1: extract_insight is a synchronous LLM HTTP call — run off the event loop
+        article.insight = await asyncio.to_thread(extract_insight, article)
+        if article.insight is None:
             continue
+
+        # Issue 2: only guard insert_article; unexpected errors now surface instead of
+        # being silently swallowed by a bare except Exception
+        try:
+            insert_article(article)
+        except Exception as e:
+            return json.dumps({"error": f"Database insert failed: {e}"})
+
+        added.append({"title": title, "url": url})
 
     return json.dumps({"added": added, "count": len(added)})
 
