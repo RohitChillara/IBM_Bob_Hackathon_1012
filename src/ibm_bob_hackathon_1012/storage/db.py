@@ -26,7 +26,7 @@ def get_connection() -> duckdb.DuckDBPyConnection:
 def init_db() -> None:
     """Create all tables if they don't exist. Safe to call on every startup."""
     with get_connection() as conn:
-        conn.executescript(DDL)
+        conn.execute(DDL)
 
 
 def article_exists(url: str) -> bool:
@@ -35,7 +35,7 @@ def article_exists(url: str) -> bool:
         result = conn.execute(
             "SELECT COUNT(*) FROM articles WHERE url = ?", [url]
         ).fetchone()
-        return result[0] > 0
+        return result is not None and result[0] > 0
 
 
 def insert_article(article: Article) -> None:
@@ -71,10 +71,10 @@ def insert_article(article: Article) -> None:
             ],
         )
 
-        # 2. Sentiment + summary
+        # 2. Domain + subdomain + sentiment + summary
         conn.execute(
-            "INSERT INTO article_insights (article_id, sentiment, summary) VALUES (?, ?, ?)",
-            [article_id, insight.sentiment, insight.summary],
+            "INSERT INTO article_insights (article_id, domain, subdomain, sentiment, summary) VALUES (?, ?, ?, ?, ?)",
+            [article_id, insight.domain, insight.subdomain, insight.sentiment, insight.summary],
         )
 
         # 3. Topics — one row per topic label
