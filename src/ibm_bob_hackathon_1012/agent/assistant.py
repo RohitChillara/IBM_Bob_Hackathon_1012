@@ -154,23 +154,3 @@ async def run_chat_async(message: str, history: list[ChatMessage]) -> ChatRespon
     )
 
 
-def run_chat(message: str, history: list[ChatMessage]) -> ChatResponse:
-    """
-    Sync wrapper around run_chat_async — called from the FastAPI endpoint.
-    FastAPI runs in an event loop so we use asyncio.run() only when there
-    is no running loop; otherwise we rely on the caller being async.
-    """
-    import asyncio
-    try:
-        loop = asyncio.get_running_loop()
-    except RuntimeError:
-        loop = None
-
-    if loop and loop.is_running():
-        # We're inside FastAPI's event loop — schedule as a coroutine task
-        import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor() as pool:
-            future = pool.submit(asyncio.run, run_chat_async(message, history))
-            return future.result()
-    else:
-        return asyncio.run(run_chat_async(message, history))
