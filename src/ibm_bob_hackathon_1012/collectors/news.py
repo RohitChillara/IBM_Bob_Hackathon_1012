@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 _NEWS_API_URL  = "https://newsapi.org/v2/everything"
 _DEFAULT_QUERY = '"agentic AI" OR "AI agents" OR "autonomous agents"'
-_DEFAULT_MAX   = 50
+_DEFAULT_MAX   = 3
 
 
 def fetch_and_insert(query: str = _DEFAULT_QUERY, max_results: int = _DEFAULT_MAX) -> list[str]:

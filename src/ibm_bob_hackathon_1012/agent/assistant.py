@@ -118,17 +118,21 @@ async def run_chat_async(message: str, history: list[ChatMessage]) -> ChatRespon
     """
     Async version — run one chat turn through the MCP-backed ReAct agent.
     """
-    llm = init_chat_model(settings.llm_model, temperature=0)
+    llm = init_chat_model(
+        settings.llm_model,
+        model_provider=settings.llm_provider,
+        temperature=0,
+    )
 
-    async with MultiServerMCPClient(_mcp_server_config()) as mcp_client:
-        tools = mcp_client.get_tools()
-        agent = create_react_agent(llm, tools)
+    mcp_client = MultiServerMCPClient(_mcp_server_config())
+    tools = await mcp_client.get_tools()
+    agent = create_react_agent(llm, tools)
 
-        lc_history = _to_lc_messages(history)
-        lc_history.append(HumanMessage(content=message))
-        input_messages = [SystemMessage(content=_SYSTEM_PROMPT)] + lc_history
+    lc_history = _to_lc_messages(history[-3:])
+    lc_history.append(HumanMessage(content=message))
+    input_messages = [SystemMessage(content=_SYSTEM_PROMPT)] + lc_history
 
-        result = await agent.ainvoke({"messages": input_messages})
+    result = await agent.ainvoke({"messages": input_messages})
 
     # Final AI reply
     final_msg = result["messages"][-1]

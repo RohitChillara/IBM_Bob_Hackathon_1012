@@ -23,14 +23,14 @@ from ibm_bob_hackathon_1012.storage.db import article_exists, init_db, insert_ar
 
 logger = logging.getLogger(__name__)
 
-_ARXIV_API = "http://export.arxiv.org/api/query"
+_ARXIV_API = "https://export.arxiv.org/api/query"
 _ARXIV_NS = {
     "atom":  "http://www.w3.org/2005/Atom",
     "arxiv": "http://arxiv.org/schemas/atom",
 }
 
 _DEFAULT_QUERY = "ti:agentic+agent OR abs:agentic+AI OR abs:autonomous+agent"
-_DEFAULT_MAX   = 50
+_DEFAULT_MAX   = 3
 
 
 def fetch_and_insert(query: str = _DEFAULT_QUERY, max_results: int = _DEFAULT_MAX) -> list[str]:
@@ -52,7 +52,7 @@ def fetch_and_insert(query: str = _DEFAULT_QUERY, max_results: int = _DEFAULT_MA
 
     logger.info("Fetching arXiv papers: query=%r max=%d", query, max_results)
     try:
-        resp = httpx.get(_ARXIV_API, params=params, timeout=20.0)
+        resp = httpx.get(_ARXIV_API, params=params, timeout=20.0, follow_redirects=True)
         resp.raise_for_status()
     except httpx.HTTPError as exc:
         logger.error("arXiv request failed: %s", exc)
@@ -112,6 +112,6 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     init_db()
     titles = fetch_and_insert()
-    print(f"\n✅ Inserted {len(titles)} articles")
+    print(f"\nInserted {len(titles)} articles")
     for t in titles:
-        print(f"  · {t[:100]}")
+        print(f"  - {t[:100]}")

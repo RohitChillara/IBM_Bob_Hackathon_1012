@@ -23,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 _HN_API_URL    = "https://hn.algolia.com/api/v1/search"
 _DEFAULT_QUERY = "agentic AI OR autonomous agents OR LLM agents"
-_DEFAULT_MAX   = 50
+_DEFAULT_MAX   = 3
 
 
 def fetch_and_insert(query: str = _DEFAULT_QUERY, max_results: int = _DEFAULT_MAX) -> list[str]:

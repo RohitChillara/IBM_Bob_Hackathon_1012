@@ -82,6 +82,7 @@ def _get_chain():
     if _chain is None:
         llm = init_chat_model(
             settings.llm_model,
+            model_provider=settings.llm_provider,
             temperature=0,
             model_kwargs={"response_format": {"type": "json_object"}},
         )
