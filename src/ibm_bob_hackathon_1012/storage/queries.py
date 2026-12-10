@@ -101,47 +101,44 @@ def get_trends_json(topic: str = "") -> str:
     return json.dumps(result)
 
 
-def get_papers(topic: str = "", limit: int = 20) -> PapersResponse:
+def get_papers(topic: str = "", domain: str = "", limit: int = 20) -> PapersResponse:
     """
-    Return the latest papers with LLM summaries, optionally filtered by topic.
+    Return the latest papers with LLM summaries, optionally filtered by topic and/or domain.
     Returns empty list when the DB has no data.
     """
     limit = min(limit, 100)
 
+    # Build WHERE clause dynamically
+    conditions = []
+    params: list = []
+    if topic:
+        conditions.append("t.topic = ?")
+        params.append(topic)
+    if domain:
+        conditions.append("i.domain = ?")
+        params.append(domain)
+    where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
+    params.append(limit)
+
     with get_connection() as conn:
-        if topic:
-            rows = conn.execute(
-                """
-                SELECT a.title, a.url,
-                       strftime(a.published_at, '%Y-%m-%d') AS published_at,
-                       i.summary, i.sentiment,
-                       list(t.topic) AS topics
-                FROM articles a
-                JOIN article_insights i ON i.article_id = a.id
-                JOIN article_topics   t ON t.article_id = a.id
-                WHERE t.topic = ?
-                GROUP BY a.id, a.title, a.url, a.published_at, i.summary, i.sentiment
-                ORDER BY a.published_at DESC
-                LIMIT ?
-                """,
-                [topic, limit],
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """
-                SELECT a.title, a.url,
-                       strftime(a.published_at, '%Y-%m-%d') AS published_at,
-                       i.summary, i.sentiment,
-                       list(t.topic) AS topics
-                FROM articles a
-                JOIN article_insights i ON i.article_id = a.id
-                JOIN article_topics   t ON t.article_id = a.id
-                GROUP BY a.id, a.title, a.url, a.published_at, i.summary, i.sentiment
-                ORDER BY a.published_at DESC
-                LIMIT ?
-                """,
-                [limit],
-            ).fetchall()
+        rows = conn.execute(
+            f"""
+            SELECT a.title, a.url,
+                   strftime(a.published_at, '%Y-%m-%d') AS published_at,
+                   i.summary, i.sentiment,
+                   list(t.topic) AS topics,
+                   i.domain, i.subdomain, a.source
+            FROM articles a
+            JOIN article_insights i ON i.article_id = a.id
+            JOIN article_topics   t ON t.article_id = a.id
+            {where}
+            GROUP BY a.id, a.title, a.url, a.published_at, i.summary,
+                     i.sentiment, i.domain, i.subdomain, a.source
+            ORDER BY a.published_at DESC
+            LIMIT ?
+            """,
+            params,
+        ).fetchall()
 
     papers = [
         PaperItem(
@@ -151,6 +148,9 @@ def get_papers(topic: str = "", limit: int = 20) -> PapersResponse:
             summary=r[3],
             sentiment=r[4],
             topics=r[5] if isinstance(r[5], list) else [],
+            domain=r[6] or "other",
+            subdomain=r[7] or "other",
+            source=r[8] or "arxiv",
         )
         for r in rows
     ]
@@ -201,3 +201,159 @@ def get_mentions_json(entity_type: str = "", limit: int = 15) -> str:
 
     mentions = [{"entity": r[0], "entity_type": r[1], "count": r[2]} for r in rows]
     return json.dumps({"mentions": mentions, "count": len(mentions)})
+
+
+def get_domains() -> "DomainsResponse":
+    """
+    Return paper counts grouped by domain and subdomain.
+    Returns empty list when the DB has no data.
+    """
+    from ibm_bob_hackathon_1012.models import DomainsResponse, DomainCount, SubdomainCount
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT domain, subdomain, COUNT(*) AS cnt
+            FROM article_insights
+            GROUP BY domain, subdomain
+            ORDER BY domain, cnt DESC
+            """
+        ).fetchall()
+
+    if not rows:
+        return DomainsResponse(domains=[])
+
+    # Aggregate: domain → {subdomain: count, ...}
+    domain_map: dict[str, dict[str, int]] = {}
+    for domain, subdomain, cnt in rows:
+        domain_map.setdefault(domain, {})[subdomain] = cnt
+
+    domains = [
+        DomainCount(
+            domain=domain,
+            count=sum(subs.values()),
+            subdomains=[
+                SubdomainCount(subdomain=sd, count=c)
+                for sd, c in sorted(subs.items(), key=lambda x: -x[1])
+            ],
+        )
+        for domain, subs in sorted(domain_map.items(), key=lambda x: -sum(x[1].values()))
+    ]
+    return DomainsResponse(domains=domains)
+
+
+def get_domains_json(domain: str = "") -> str:
+    """
+    Return domain breakdown as a raw JSON string — used by the MCP query_domains tool.
+    """
+    response = get_domains()
+    if domain:
+        filtered = [d for d in response.domains if d.domain == domain]
+        return json.dumps({
+            "domains": [d.model_dump() for d in filtered],
+            "count": len(filtered),
+        })
+    return json.dumps({
+        "domains": [d.model_dump() for d in response.domains],
+        "count": len(response.domains),
+    })
+
+
+def get_sentiment() -> "SentimentResponse":
+    """
+    Return rolling weekly average sentiment per topic.
+    Returns empty labels/datasets when the DB has no data.
+    """
+    from ibm_bob_hackathon_1012.models import SentimentResponse, SentimentDataset
+
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT t.topic,
+                   strftime(a.published_at, '%Y-%W') AS week,
+                   AVG(i.sentiment) AS avg_sentiment
+            FROM article_topics t
+            JOIN articles a ON a.id = t.article_id
+            JOIN article_insights i ON i.article_id = a.id
+            GROUP BY t.topic, week
+            ORDER BY week
+            """
+        ).fetchall()
+
+    if not rows:
+        return SentimentResponse(labels=[], datasets=[])
+
+    all_weeks: list[str] = sorted({r[1] for r in rows})
+
+    topic_sentiments: dict[str, dict[str, float]] = {}
+    for topic, week, avg in rows:
+        topic_sentiments.setdefault(topic, {})[week] = round(avg, 4)
+
+    datasets = [
+        SentimentDataset(
+            topic=topic,
+            sentiments=[week_map.get(w, 0.0) for w in all_weeks],
+        )
+        for topic, week_map in sorted(topic_sentiments.items())
+    ]
+    return SentimentResponse(labels=all_weeks, datasets=datasets)
+
+
+def get_summarise_data(context: str = "", date_range_days: int = 7) -> dict:
+    """
+    Pull aggregate stats from DuckDB for the summarise endpoint.
+    Returns a dict with total_papers, top_domain, top_subdomain, avg_sentiment.
+    """
+    # Build a fixed param list; each conn.execute gets its own copy
+    # date_range_days is an int validated by Pydantic (ge=1, le=90) — safe to cast
+    days = int(date_range_days)
+    base_params: list = []
+    conditions = []
+
+    if context:
+        conditions.append("i.domain = ?")
+        base_params.append(context)
+
+    conditions.append("a.published_at >= current_timestamp - INTERVAL (?) DAY")
+    base_params.append(days)
+    where = "WHERE " + " AND ".join(conditions)
+
+    with get_connection() as conn:
+        total_row = conn.execute(
+            f"SELECT COUNT(*) FROM articles a JOIN article_insights i ON i.article_id = a.id {where}",
+            list(base_params),
+        ).fetchone()
+        total = total_row[0] if total_row else 0
+
+        avg_row = conn.execute(
+            f"SELECT AVG(i.sentiment) FROM article_insights i JOIN articles a ON a.id = i.article_id {where}",
+            list(base_params),
+        ).fetchone()
+        avg_sentiment = round(avg_row[0] or 0.0, 4)
+
+        domain_row = conn.execute(
+            f"""
+            SELECT i.domain, COUNT(*) AS cnt
+            FROM article_insights i JOIN articles a ON a.id = i.article_id {where}
+            GROUP BY i.domain ORDER BY cnt DESC LIMIT 1
+            """,
+            list(base_params),
+        ).fetchone()
+        top_domain = domain_row[0] if domain_row else "other"
+
+        subdomain_row = conn.execute(
+            f"""
+            SELECT i.subdomain, COUNT(*) AS cnt
+            FROM article_insights i JOIN articles a ON a.id = i.article_id {where}
+            GROUP BY i.subdomain ORDER BY cnt DESC LIMIT 1
+            """,
+            list(base_params),
+        ).fetchone()
+        top_subdomain = subdomain_row[0] if subdomain_row else "other"
+
+    return {
+        "total_papers": total,
+        "top_domain": top_domain,
+        "top_subdomain": top_subdomain,
+        "avg_sentiment": avg_sentiment,
+    }

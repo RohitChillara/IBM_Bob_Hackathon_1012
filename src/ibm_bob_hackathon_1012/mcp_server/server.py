@@ -13,6 +13,8 @@ Tools exposed:
   - query_papers     : retrieve stored papers from DuckDB by topic
   - query_trends     : retrieve weekly topic frequency counts from DuckDB
   - query_mentions   : retrieve top mentioned entities from DuckDB
+  - query_domains    : paper counts grouped by domain + subdomain
+  - summarise_data   : LLM plain-English summary of DB stats
 """
 
 import asyncio
@@ -37,6 +39,8 @@ from ibm_bob_hackathon_1012.storage.queries import (
     get_papers_json,
     get_trends_json,
     get_mentions_json,
+    get_domains_json,
+    get_summarise_data,
 )
 
 # ---------------------------------------------------------------------------
@@ -57,6 +61,13 @@ class QueryTrendsInput(BaseModel):
 class QueryMentionsInput(BaseModel):
     entity_type: str = ""
     limit: int = 15
+
+class QueryDomainsInput(BaseModel):
+    domain: str = ""
+
+class SummariseDataInput(BaseModel):
+    context: str = ""
+    date_range_days: int = 7
 
 # ---------------------------------------------------------------------------
 # Tool implementations (pure Python, no LangChain dependency here)
@@ -162,6 +173,44 @@ def _query_mentions(entity_type: str = "", limit: int = 15) -> str:
     return get_mentions_json(entity_type=entity_type, limit=limit)
 
 
+def _query_domains(domain: str = "") -> str:
+    # Delegates to shared query layer — same data as the dashboard
+    return get_domains_json(domain=domain)
+
+
+def _summarise_data(context: str = "", date_range_days: int = 7) -> str:
+    from ibm_bob_hackathon_1012.config import settings
+    from langchain.chat_models import init_chat_model
+    from langchain_core.messages import HumanMessage
+
+    data = get_summarise_data(context=context, date_range_days=date_range_days)
+    if data["total_papers"] == 0:
+        return json.dumps({"summary": "No data found. Try refreshing first.", "data_points": data})
+
+    context_clause = f" in the {context.replace('_', ' ')} domain" if context else ""
+    prompt = (
+        f"You are a business analyst. Summarise these Agentic AI stats from the past "
+        f"{date_range_days} days{context_clause} in 2-3 plain-English sentences: "
+        f"Total articles: {data['total_papers']}, "
+        f"Most active domain: {data['top_domain'].replace('_', ' ').title()}, "
+        f"Most active sub-area: {data['top_subdomain'].replace('_', ' ').title()}, "
+        f"Average sentiment: {data['avg_sentiment']}. Focus on what is notable."
+    )
+    try:
+        llm = init_chat_model(
+            settings.llm_model,
+            model_provider=settings.llm_provider,
+            temperature=0.3,
+        )
+        # Synchronous call — this function is called from a thread via asyncio.to_thread
+        response = llm.invoke([HumanMessage(content=prompt)])
+        summary = response.content if hasattr(response, "content") else str(response)
+    except Exception as e:
+        summary = f"Summary unavailable: {e}"
+
+    return json.dumps({"summary": summary, "data_points": data})
+
+
 # ---------------------------------------------------------------------------
 # MCP Server definition
 # ---------------------------------------------------------------------------
@@ -205,6 +254,25 @@ TOOLS: list[Tool] = [
         ),
         inputSchema=QueryMentionsInput.model_json_schema(),
     ),
+    Tool(
+        name="query_domains",
+        description=(
+            "Query paper counts grouped by application domain and subdomain. "
+            "Returns a breakdown showing which industries (healthcare, finance, software_engineering, etc.) "
+            "are most represented in the data. "
+            "Use when asked 'which industries are most discussed?' or domain-specific questions."
+        ),
+        inputSchema=QueryDomainsInput.model_json_schema(),
+    ),
+    Tool(
+        name="summarise_data",
+        description=(
+            "Generate a plain-English summary of current Agentic AI trends from the database. "
+            "Optionally scoped to a specific domain and time window. "
+            "Use when the user asks for an overview, summary, or 'what is happening' style question."
+        ),
+        inputSchema=SummariseDataInput.model_json_schema(),
+    ),
 ]
 
 
@@ -217,16 +285,31 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
                 max_results=arguments.get("max_results", 10),
             )
         elif name == "query_papers":
-            result = _query_papers(
+            result = await asyncio.to_thread(
+                _query_papers,
                 topic=arguments.get("topic", ""),
                 limit=arguments.get("limit", 10),
             )
         elif name == "query_trends":
-            result = _query_trends(topic=arguments.get("topic", ""))
+            result = await asyncio.to_thread(
+                _query_trends, topic=arguments.get("topic", "")
+            )
         elif name == "query_mentions":
-            result = _query_mentions(
+            result = await asyncio.to_thread(
+                _query_mentions,
                 entity_type=arguments.get("entity_type", ""),
                 limit=arguments.get("limit", 15),
+            )
+        elif name == "query_domains":
+            result = await asyncio.to_thread(
+                _query_domains, domain=arguments.get("domain", "")
+            )
+        elif name == "summarise_data":
+            # _summarise_data makes a synchronous LLM call — run off the event loop
+            result = await asyncio.to_thread(
+                _summarise_data,
+                context=arguments.get("context", ""),
+                date_range_days=arguments.get("date_range_days", 7),
             )
         else:
             result = json.dumps({"error": f"Unknown tool: {name}"})
