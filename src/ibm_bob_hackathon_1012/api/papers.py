@@ -20,6 +20,7 @@ router = APIRouter()
 async def get_papers_endpoint(
     topic: str = Query(default="", description="Filter by topic label"),
     domain: str = Query(default="", description="Filter by domain label (e.g. software_engineering)"),
+    subdomain: str = Query(default="", description="Filter by subdomain label (e.g. code_generation)"),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> PapersResponse:
     """
@@ -28,4 +29,4 @@ async def get_papers_endpoint(
     Query logic lives in storage/queries.get_papers().
     DuckDB is synchronous — the call is offloaded to a thread so the event loop stays free.
     """
-    return await asyncio.to_thread(partial(get_papers, topic=topic, domain=domain, limit=limit))
+    return await asyncio.to_thread(partial(get_papers, topic=topic, domain=domain, subdomain=subdomain, limit=limit))

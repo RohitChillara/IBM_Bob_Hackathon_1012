@@ -743,11 +743,32 @@ document.addEventListener("keydown", e => {
 
 const chatHistory = [];
 
+/**
+ * Minimal markdown → HTML converter for assistant replies.
+ * Only processes: **bold**, *italic*, `inline code`, and newlines → <br>.
+ * Input is escaped first so no raw HTML from the LLM can leak through.
+ */
+function markdownToHtml(text) {
+  return text
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")  // escape first
+    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")                // **bold**
+    .replace(/\*([^*\n]+)\*/g,     "<em>$1</em>")                        // *italic*
+    .replace(/`([^`\n]+)`/g,       "<code>$1</code>")                    // `code`
+    .replace(/\n/g,                "<br>");                               // newlines
+}
+
 function appendBubble(role, content, sources = [], toolCalls = []) {
   const container = document.getElementById("chat-messages");
   const bubble    = document.createElement("div");
   bubble.className = `chat-bubble ${role}`;
-  bubble.textContent = content;
+
+  // Assistant replies may contain markdown — render it safely.
+  // All other roles (user, thinking) use plain text.
+  if (role === "assistant") {
+    bubble.innerHTML = markdownToHtml(content);
+  } else {
+    bubble.textContent = content;
+  }
 
   if (sources.length > 0) {
     const sourcesEl = document.createElement("div");

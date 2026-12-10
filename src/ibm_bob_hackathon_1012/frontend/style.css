@@ -710,6 +710,16 @@ main {
   border: 1px solid var(--border);
   color: #c8d0dc;
   align-self: flex-start;
+  white-space: normal;    /* overrides pre-wrap — newlines are <br> from markdownToHtml */
+}
+
+.chat-bubble.assistant code {
+  font-family: ui-monospace, "Cascadia Code", "Fira Code", monospace;
+  font-size: 0.82em;
+  background: #0d1a26;
+  color: #7dd3fc;
+  padding: 0.1em 0.35em;
+  border-radius: 3px;
 }
 
 .chat-bubble.thinking {

@@ -101,9 +101,9 @@ def get_trends_json(topic: str = "") -> str:
     return json.dumps(result)
 
 
-def get_papers(topic: str = "", domain: str = "", limit: int = 20) -> PapersResponse:
+def get_papers(topic: str = "", domain: str = "", subdomain: str = "", limit: int = 20) -> PapersResponse:
     """
-    Return the latest papers with LLM summaries, optionally filtered by topic and/or domain.
+    Return the latest papers with LLM summaries, optionally filtered by topic, domain, and/or subdomain.
     Returns empty list when the DB has no data.
     """
     limit = min(limit, 100)
@@ -117,6 +117,9 @@ def get_papers(topic: str = "", domain: str = "", limit: int = 20) -> PapersResp
     if domain:
         conditions.append("i.domain = ?")
         params.append(domain)
+    if subdomain:
+        conditions.append("i.subdomain = ?")
+        params.append(subdomain)
     where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
     params.append(limit)
 
