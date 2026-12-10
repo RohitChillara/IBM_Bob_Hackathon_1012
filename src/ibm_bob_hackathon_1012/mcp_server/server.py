@@ -122,7 +122,9 @@ async def _search_arxiv(query: str, max_results: int = 10) -> str:
         )
 
         try:
-            article.insight = extract_insight(f"{title}\n\n{abstract}")
+            article.insight = extract_insight(article)
+            if article.insight is None:
+                continue
             insert_article(article)
             added.append({"title": title, "url": url})
         except Exception:

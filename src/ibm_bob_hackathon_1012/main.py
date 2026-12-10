@@ -23,6 +23,7 @@ from ibm_bob_hackathon_1012.storage.db import init_db
 from ibm_bob_hackathon_1012.api.trends import router as trends_router
 from ibm_bob_hackathon_1012.api.papers import router as papers_router
 from ibm_bob_hackathon_1012.api.chat import router as chat_router
+from ibm_bob_hackathon_1012.api.refresh import router as refresh_router
 
 
 @asynccontextmanager
@@ -45,6 +46,7 @@ app = FastAPI(
 app.include_router(trends_router, prefix="/api")
 app.include_router(papers_router, prefix="/api")
 app.include_router(chat_router, prefix="/api")
+app.include_router(refresh_router, prefix="/api")
 
 # ---------------------------------------------------------------------------
 # Serve the HTML/CSS/JS frontend as static files
