@@ -7,8 +7,7 @@ human-readable paragraph suitable for a business reader.
 """
 
 from fastapi import APIRouter, HTTPException
-from pydantic import SecretStr
-from langchain_groq import ChatGroq
+from langchain.chat_models import init_chat_model
 from langchain_core.messages import HumanMessage
 
 from ibm_bob_hackathon_1012.models import (
@@ -72,12 +71,12 @@ async def summarise(request: SummariseRequest) -> SummariseResponse:
         avg_sentiment=data["avg_sentiment"],
     )
 
-    # 3. Call Groq
+    # 3. Call LLM via init_chat_model (provider resolved from settings)
     try:
-        llm = ChatGroq(
-            model="llama-3.3-70b-versatile",
+        llm = init_chat_model(
+            settings.llm_model,
+            model_provider=settings.llm_provider,
             temperature=0.3,
-            api_key=SecretStr(settings.groq_api_key),
         )
         response = await llm.ainvoke([HumanMessage(content=prompt)])
         summary_text = response.content if hasattr(response, "content") else str(response)

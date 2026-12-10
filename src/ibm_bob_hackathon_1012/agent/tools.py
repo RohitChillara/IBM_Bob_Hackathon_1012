@@ -316,8 +316,7 @@ def summarise_data(context: str = "", date_range_days: int = 7) -> str:
     """
     from ibm_bob_hackathon_1012.storage.queries import get_summarise_data
     from ibm_bob_hackathon_1012.config import settings
-    from pydantic import SecretStr
-    from langchain_groq import ChatGroq
+    from langchain.chat_models import init_chat_model
     from langchain_core.messages import HumanMessage
 
     data = get_summarise_data(context=context, date_range_days=date_range_days)
@@ -337,10 +336,10 @@ def summarise_data(context: str = "", date_range_days: int = 7) -> str:
     )
 
     try:
-        llm = ChatGroq(
-            model="llama-3.3-70b-versatile",
+        llm = init_chat_model(
+            settings.llm_model,
+            model_provider=settings.llm_provider,
             temperature=0.3,
-            api_key=SecretStr(settings.groq_api_key),
         )
         response = llm.invoke([HumanMessage(content=prompt)])
         summary = response.content if hasattr(response, "content") else str(response)
