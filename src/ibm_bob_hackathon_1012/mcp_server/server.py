@@ -13,6 +13,8 @@ Tools exposed:
   - query_papers     : retrieve stored papers from DuckDB by topic
   - query_trends     : retrieve weekly topic frequency counts from DuckDB
   - query_mentions   : retrieve top mentioned entities from DuckDB
+  - query_domains    : paper counts grouped by domain + subdomain
+  - summarise_data   : LLM plain-English summary of DB stats
 """
 
 import asyncio
@@ -178,8 +180,7 @@ def _query_domains(domain: str = "") -> str:
 
 def _summarise_data(context: str = "", date_range_days: int = 7) -> str:
     from ibm_bob_hackathon_1012.config import settings
-    from pydantic import SecretStr
-    from langchain_groq import ChatGroq
+    from langchain.chat_models import init_chat_model
     from langchain_core.messages import HumanMessage
 
     data = get_summarise_data(context=context, date_range_days=date_range_days)
@@ -196,15 +197,13 @@ def _summarise_data(context: str = "", date_range_days: int = 7) -> str:
         f"Average sentiment: {data['avg_sentiment']}. Focus on what is notable."
     )
     try:
-        llm = ChatGroq(
-            model="llama-3.3-70b-versatile",
+        llm = init_chat_model(
+            settings.llm_model,
+            model_provider=settings.llm_provider,
             temperature=0.3,
-            api_key=SecretStr(settings.groq_api_key),
         )
-        import asyncio
-        response = asyncio.get_event_loop().run_until_complete(
-            llm.ainvoke([HumanMessage(content=prompt)])
-        )
+        # Synchronous call — this function is called from a thread via asyncio.to_thread
+        response = llm.invoke([HumanMessage(content=prompt)])
         summary = response.content if hasattr(response, "content") else str(response)
     except Exception as e:
         summary = f"Summary unavailable: {e}"
