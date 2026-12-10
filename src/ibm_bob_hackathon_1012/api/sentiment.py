@@ -5,6 +5,8 @@ Owner: Narasimha
 Powers the Sentiment Over Time line chart on the dashboard.
 """
 
+import asyncio
+
 from fastapi import APIRouter
 from ibm_bob_hackathon_1012.models import SentimentResponse
 from ibm_bob_hackathon_1012.storage.queries import get_sentiment
@@ -13,7 +15,7 @@ router = APIRouter()
 
 
 @router.get("/sentiment", response_model=SentimentResponse)
-def get_sentiment_endpoint() -> SentimentResponse:
+async def get_sentiment_endpoint() -> SentimentResponse:
     """
     Returns weekly average sentiment scores per Agentic AI topic.
 
@@ -22,5 +24,6 @@ def get_sentiment_endpoint() -> SentimentResponse:
     (negative/critical) to +1.0 (positive/optimistic).
 
     Returns empty labels/datasets when the database has no data yet.
+    DuckDB is synchronous — the call is offloaded to a thread so the event loop stays free.
     """
-    return get_sentiment()
+    return await asyncio.to_thread(get_sentiment)
