@@ -7,9 +7,12 @@ Run with:
 
 Endpoints:
     GET  /api/trends    → topic frequency over time
-    GET  /api/papers    → latest papers with summaries
-    POST /api/refresh   → trigger an immediate collection run
+    GET  /api/papers    → latest papers with summaries (domain/source filters)
+    GET  /api/domains   → paper counts by domain + subdomain
+    GET  /api/sentiment → weekly avg sentiment per topic
+    POST /api/summarise → LLM plain-English summary of DB stats
     POST /api/chat      → chat assistant
+    POST /api/refresh   → trigger an immediate collection run
     GET  /              → serves the frontend dashboard
     GET  /docs          → Swagger UI
 """

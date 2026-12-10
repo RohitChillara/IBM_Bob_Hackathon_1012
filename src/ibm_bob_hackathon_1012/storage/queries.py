@@ -304,26 +304,30 @@ def get_summarise_data(context: str = "", date_range_days: int = 7) -> dict:
     Pull aggregate stats from DuckDB for the summarise endpoint.
     Returns a dict with total_papers, top_domain, top_subdomain, avg_sentiment.
     """
+    # Build a fixed param list; each conn.execute gets its own copy
+    # date_range_days is an int validated by Pydantic (ge=1, le=90) — safe to cast
+    days = int(date_range_days)
+    base_params: list = []
     conditions = []
-    params: list = []
 
     if context:
         conditions.append("i.domain = ?")
-        params.append(context)
+        base_params.append(context)
 
-    conditions.append(f"a.published_at >= current_timestamp - INTERVAL '{date_range_days}' DAY")
+    conditions.append("a.published_at >= current_timestamp - INTERVAL (?) DAY")
+    base_params.append(days)
     where = "WHERE " + " AND ".join(conditions)
 
     with get_connection() as conn:
         total_row = conn.execute(
             f"SELECT COUNT(*) FROM articles a JOIN article_insights i ON i.article_id = a.id {where}",
-            params,
+            list(base_params),
         ).fetchone()
         total = total_row[0] if total_row else 0
 
         avg_row = conn.execute(
             f"SELECT AVG(i.sentiment) FROM article_insights i JOIN articles a ON a.id = i.article_id {where}",
-            params,
+            list(base_params),
         ).fetchone()
         avg_sentiment = round(avg_row[0] or 0.0, 4)
 
@@ -333,7 +337,7 @@ def get_summarise_data(context: str = "", date_range_days: int = 7) -> dict:
             FROM article_insights i JOIN articles a ON a.id = i.article_id {where}
             GROUP BY i.domain ORDER BY cnt DESC LIMIT 1
             """,
-            params,
+            list(base_params),
         ).fetchone()
         top_domain = domain_row[0] if domain_row else "other"
 
@@ -343,7 +347,7 @@ def get_summarise_data(context: str = "", date_range_days: int = 7) -> dict:
             FROM article_insights i JOIN articles a ON a.id = i.article_id {where}
             GROUP BY i.subdomain ORDER BY cnt DESC LIMIT 1
             """,
-            params,
+            list(base_params),
         ).fetchone()
         top_subdomain = subdomain_row[0] if subdomain_row else "other"
 
