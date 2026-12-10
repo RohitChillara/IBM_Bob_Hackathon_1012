@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agentic AI Trends Dashboard</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <h1>Agentic AI Trends</h1>
+      <p class="subtitle">Live analysis of research papers and news · powered by arXiv + Groq</p>
+      <button id="refresh-btn" class="btn-refresh">↻ Refresh Data</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ── Trend Timeline ──────────────────────────────────────── -->
+    <section class="card" id="section-trends">
+      <h2>Topic Trends Over Time</h2>
+      <p class="card-desc">Weekly mention counts per Agentic AI sub-topic across all sources.</p>
+      <div class="chart-wrap">
+        <canvas id="trends-chart"></canvas>
+      </div>
+      <div id="trends-error" class="error hidden"></div>
+    </section>
+
+    <!-- ── Papers Feed ────────────────────────────────────────── -->
+    <section class="card" id="section-papers">
+      <h2>Latest Papers &amp; Articles</h2>
+      <p class="card-desc">Most recent Agentic AI papers from arXiv with LLM-generated summaries.</p>
+      <div id="papers-list" class="papers-list">
+        <div class="loading">Loading papers…</div>
+      </div>
+      <div id="papers-error" class="error hidden"></div>
+    </section>
+
+    <!-- ── Chat Assistant ─────────────────────────────────────────── -->
+    <section class="card" id="section-chat">
+      <h2>Ask the Research Assistant</h2>
+      <p class="card-desc">Ask anything about Agentic AI — the assistant searches arXiv and reasons over the data.</p>
+
+      <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
+
+      <form id="chat-form" class="chat-form" autocomplete="off">
+        <input
+          id="chat-input"
+          type="text"
+          class="chat-input"
+          placeholder="e.g. What benchmarks exist for multi-agent systems?"
+          aria-label="Chat message"
+        />
+        <button type="submit" class="btn-send" id="chat-send">Send</button>
+      </form>
+      <div id="chat-error" class="error hidden"></div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Agentic AI Trends Dashboard · IBM Bob Hackathon</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
