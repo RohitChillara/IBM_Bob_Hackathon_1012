@@ -108,7 +108,7 @@ function setLastUpdated() {
 
 let trendsChart = null;
 let currentTrendsData = null;  // cached so view switches don't re-fetch
-let currentView = "line";      // "line" | "bar" | "pie" | "table"
+let currentView = "bar";       // "bar" | "pie" | "table"
 
 /** Shared Chart.js scale/plugin options for Line and Bar. */
 function chartBaseOptions() {
@@ -137,62 +137,6 @@ function destroyChart() {
   if (trendsChart) { trendsChart.destroy(); trendsChart = null; }
 }
 
-function renderLineChart(data) {
-  destroyChart();
-  const wrap = document.getElementById("trends-chart-wrap");
-  wrap.classList.remove("hidden");
-  document.getElementById("trends-table-wrap").classList.add("hidden");
-
-  // Defer one frame so the browser has laid out the (newly visible) canvas
-  // before Chart.js measures its dimensions — prevents the "no lines" bug.
-  requestAnimationFrame(() => {
-    const opts = chartBaseOptions();
-    opts.plugins.legend = {
-      position: "bottom",
-      labels: {
-        color: "#8892a4",
-        font: { size: 11 },
-        padding: 16,
-        boxWidth: 12,
-        usePointStyle: true,
-        pointStyle: "circle",
-      },
-    };
-    opts.plugins.tooltip = {
-      mode: "index",
-      intersect: false,
-      backgroundColor: "#1e2130",
-      borderColor: "#2a2d3a",
-      borderWidth: 1,
-      titleColor: "#e2e8f0",
-      bodyColor: "#8892a4",
-      padding: 10,
-    };
-
-    trendsChart = new Chart(
-      document.getElementById("trends-chart").getContext("2d"),
-      {
-        type: "line",
-        data: {
-          labels: data.labels,
-          datasets: data.datasets.map(ds => ({
-            label: topicLabel(ds.topic),
-            data: ds.counts,
-            borderColor: topicColour(ds.topic),
-            backgroundColor: topicColour(ds.topic) + "18",
-            borderWidth: 2.5,
-            pointRadius: 3,
-            pointHoverRadius: 5,
-            tension: 0.35,
-            fill: false,
-          })),
-        },
-        options: opts,
-      }
-    );
-  });
-}
-
 function renderBarChart(data) {
   destroyChart();
   const wrap = document.getElementById("trends-chart-wrap");
@@ -201,18 +145,11 @@ function renderBarChart(data) {
 
   requestAnimationFrame(() => {
     const opts = chartBaseOptions();
-    opts.scales.x.stacked = true;
-    opts.scales.y.stacked = true;
+    // x-axis = time periods (human-readable from backend), one dataset per topic — no stacking
     opts.plugins.legend = {
       position: "bottom",
-      labels: {
-        color: "#8892a4",
-        font: { size: 11 },
-        padding: 16,
-        boxWidth: 12,
-        usePointStyle: true,
-        pointStyle: "rect",
-      },
+      labels: { color: "#8892a4", font: { size: 10.5 }, padding: 10,
+                boxWidth: 10, boxHeight: 10, usePointStyle: true, pointStyle: "rect" },
     };
     opts.plugins.tooltip = {
       mode: "index",
@@ -224,13 +161,15 @@ function renderBarChart(data) {
       bodyColor: "#8892a4",
       padding: 10,
     };
+    opts.scales.x.ticks.maxRotation = 35;
+    opts.scales.x.ticks.minRotation = 0;
 
     trendsChart = new Chart(
       document.getElementById("trends-chart").getContext("2d"),
       {
         type: "bar",
         data: {
-          labels: data.labels,
+          labels: data.labels,   // human-readable date strings from backend
           datasets: data.datasets.map(ds => ({
             label: topicLabel(ds.topic),
             data: ds.counts,
@@ -277,41 +216,49 @@ function renderPieChart(data) {
   const totals  = data.datasets.map(ds => ds.counts.reduce((s, n) => s + n, 0));
   const colours = data.datasets.map(ds => topicColour(ds.topic));
 
-  trendsChart = new Chart(
-    document.getElementById("trends-chart").getContext("2d"),
-    {
-      type: "doughnut",
-      data: {
-        labels,
-        datasets: [{
-          data: totals,
-          backgroundColor: colours.map(c => c + "d0"),
-          borderColor: colours,
-          borderWidth: 2,
-          hoverOffset: 10,
-        }],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: true,
-        plugins: {
-          legend: {
-            position: "right",
-            labels: { color: "#8892a4", font: { size: 12 }, padding: 14, boxWidth: 14 },
-          },
-          tooltip: {
-            callbacks: {
-              label: ctx => {
-                const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
-                const pct = ((ctx.parsed / total) * 100).toFixed(1);
-                return ` ${ctx.label}: ${ctx.parsed} mentions (${pct}%)`;
+  requestAnimationFrame(() => {
+    trendsChart = new Chart(
+      document.getElementById("trends-chart").getContext("2d"),
+      {
+        type: "doughnut",
+        data: {
+          labels,
+          datasets: [{
+            data: totals,
+            backgroundColor: colours.map(c => c + "d0"),
+            borderColor: colours,
+            borderWidth: 2,
+            hoverOffset: 10,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: true,
+          plugins: {
+            legend: {
+              position: "right",
+              labels: { color: "#8892a4", font: { size: 11 }, padding: 14, boxWidth: 12, usePointStyle: true, pointStyle: "circle" },
+            },
+            tooltip: {
+              backgroundColor: "#1e2130",
+              borderColor: "#2a2d3a",
+              borderWidth: 1,
+              titleColor: "#e2e8f0",
+              bodyColor: "#8892a4",
+              padding: 10,
+              callbacks: {
+                label: ctx => {
+                  const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                  const pct = ((ctx.parsed / total) * 100).toFixed(1);
+                  return ` ${ctx.label}: ${ctx.parsed} (${pct}%)`;
+                },
               },
             },
           },
         },
-      },
-    }
-  );
+      }
+    );
+  });
 }
 
 function renderCurrentView() {
@@ -319,8 +266,7 @@ function renderCurrentView() {
   if (currentView !== "pie") {
     document.getElementById("trends-chart-wrap").classList.remove("pie-view");
   }
-  if      (currentView === "line")  renderLineChart(currentTrendsData);
-  else if (currentView === "bar")   renderBarChart(currentTrendsData);
+  if      (currentView === "bar")   renderBarChart(currentTrendsData);
   else if (currentView === "pie")   renderPieChart(currentTrendsData);
   else                              renderTableView(currentTrendsData);
 }
@@ -446,47 +392,60 @@ function renderDomainChart(data) {
   const counts  = sorted.map(d => d.count);
   const colours = sorted.map(d => domainColour(d.domain));
 
-  domainChart = new Chart(
-    document.getElementById("domain-chart").getContext("2d"),
-    {
-      type: "bar",
-      data: {
-        labels,
-        datasets: [{
-          label: "Papers",
-          data: counts,
-          backgroundColor: colours.map(c => c + "cc"),
-          borderColor: colours,
-          borderWidth: 1,
-          borderRadius: 4,
-        }],
-      },
-      options: {
-        indexAxis: "y",
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            callbacks: {
-              label: ctx => ` ${ctx.parsed.x} paper${ctx.parsed.x !== 1 ? "s" : ""}`,
+  // Dynamically size the chart so every label gets ~28px of vertical room.
+  const minHeight = Math.max(260, sorted.length * 38);
+  const wrap = document.getElementById("domain-chart-wrap");
+  wrap.style.height = minHeight + "px";
+
+  requestAnimationFrame(() => {
+    domainChart = new Chart(
+      document.getElementById("domain-chart").getContext("2d"),
+      {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            label: "Papers",
+            data: counts,
+            backgroundColor: colours.map(c => c + "cc"),
+            borderColor: colours,
+            borderWidth: 1,
+            borderRadius: 4,
+          }],
+        },
+        options: {
+          indexAxis: "y",
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              backgroundColor: "#1e2130",
+              borderColor: "#2a2d3a",
+              borderWidth: 1,
+              titleColor: "#e2e8f0",
+              bodyColor: "#8892a4",
+              padding: 10,
+              callbacks: {
+                label: ctx => ` ${ctx.parsed.x} paper${ctx.parsed.x !== 1 ? "s" : ""}`,
+              },
+            },
+          },
+          scales: {
+            x: {
+              beginAtZero: true,
+              ticks: { color: "#8892a4", font: { size: 11 }, precision: 0 },
+              grid:  { color: "#2a2d3a" },
+            },
+            y: {
+              ticks: { color: "#c8d0dc", font: { size: 12 } },
+              grid:  { display: false },
             },
           },
         },
-        scales: {
-          x: {
-            beginAtZero: true,
-            ticks: { color: "#8892a4", font: { size: 11 }, stepSize: 1 },
-            grid:  { color: "#2a2d3a" },
-          },
-          y: {
-            ticks: { color: "#8892a4", font: { size: 12 } },
-            grid:  { display: false },
-          },
-        },
-      },
-    }
-  );
+      }
+    );
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -798,16 +757,18 @@ const chatHistory = [];
 
 /**
  * Minimal markdown → HTML converter for assistant replies.
- * Only processes: **bold**, *italic*, `inline code`, and newlines → <br>.
+ * Handles: headings, **bold**, *italic*, `code`, bullet lists, newlines.
  * Input is escaped first so no raw HTML from the LLM can leak through.
  */
 function markdownToHtml(text) {
   return text
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")  // escape first
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")  // escape HTML first
+    .replace(/^#{1,3} (.+)$/gm,    "<strong>$1</strong>")                // # / ## / ### → bold
     .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")                // **bold**
     .replace(/\*([^*\n]+)\*/g,     "<em>$1</em>")                        // *italic*
     .replace(/`([^`\n]+)`/g,       "<code>$1</code>")                    // `code`
-    .replace(/\n/g,                "<br>");                               // newlines
+    .replace(/^[ \t]*[-*] (.+)$/gm,"• $1")                               // - item → • item
+    .replace(/\n/g,                "<br>");                               // newlines → <br>
 }
 
 function appendBubble(role, content, sources = [], toolCalls = []) {
@@ -834,8 +795,10 @@ function appendBubble(role, content, sources = [], toolCalls = []) {
 
   if (toolCalls.length > 0) {
     const toolsEl = document.createElement("div");
-    toolsEl.className  = "chat-tools";
-    toolsEl.textContent = `Tools used: ${toolCalls.join(", ")}`;
+    toolsEl.className = "chat-tools";
+    toolsEl.innerHTML =
+      `<span class="chat-tools-label">Tools called:</span>` +
+      toolCalls.map(t => `<span class="chat-tool-pill">${t.replace(/_/g, " ")}</span>`).join("");
     bubble.appendChild(toolsEl);
   }
 
@@ -846,6 +809,63 @@ function appendBubble(role, content, sources = [], toolCalls = []) {
 
 function appendThinking() {
   return appendBubble("thinking", "Searching and reasoning…");
+}
+
+/**
+ * Render the agent's intermediate reasoning trace as a collapsible <details> block.
+ * steps: Array of { type: "thinking"|"tool_call"|"tool_result", tool, content }
+ */
+function appendStepsTrace(steps) {
+  const container = document.getElementById("chat-messages");
+
+  const wrap = document.createElement("div");
+  wrap.className = "agent-trace";
+
+  const details = document.createElement("details");
+  const summary = document.createElement("summary");
+  summary.className = "agent-trace-summary";
+
+  // Count tool calls for the summary label
+  const toolCalls = steps.filter(s => s.type === "tool_call");
+  const toolNames = [...new Set(toolCalls.map(s => s.tool.replace(/_/g, " ")))];
+  summary.innerHTML =
+    `<span class="agent-trace-icon">⚙</span> ` +
+    `Reasoning trace · ${steps.length} steps` +
+    (toolNames.length ? ` · <span class="agent-trace-tools">${toolNames.join(", ")}</span>` : "");
+
+  details.appendChild(summary);
+
+  steps.forEach(step => {
+    const row = document.createElement("div");
+    row.className = `agent-step agent-step-${step.type}`;
+
+    if (step.type === "thinking") {
+      row.innerHTML =
+        `<span class="agent-step-label">💭 Thinking</span>` +
+        `<div class="agent-step-content">${markdownToHtml(step.content)}</div>`;
+
+    } else if (step.type === "tool_call") {
+      const toolLabel = step.tool.replace(/_/g, " ");
+      const argsHtml  = step.content
+        ? `<code class="agent-step-args">${step.content.replace(/</g,"&lt;")}</code>`
+        : "";
+      row.innerHTML =
+        `<span class="agent-step-label">🔧 Calling <strong>${toolLabel}</strong></span>` +
+        (argsHtml ? `<div class="agent-step-content">${argsHtml}</div>` : "");
+
+    } else if (step.type === "tool_result") {
+      const toolLabel = step.tool.replace(/_/g, " ");
+      row.innerHTML =
+        `<span class="agent-step-label">📄 Result from <strong>${toolLabel}</strong></span>` +
+        `<div class="agent-step-content agent-step-result">${step.content.replace(/</g,"&lt;")}</div>`;
+    }
+
+    details.appendChild(row);
+  });
+
+  wrap.appendChild(details);
+  container.appendChild(wrap);
+  container.scrollTop = container.scrollHeight;
 }
 
 document.getElementById("chat-form").addEventListener("submit", async e => {
@@ -865,8 +885,74 @@ document.getElementById("chat-form").addEventListener("submit", async e => {
   chatHistory.push({ role: "user", content: message });
   const thinkingBubble = appendThinking();
 
+  // Live step trace — built incrementally as SSE events arrive
+  let traceSteps  = [];
+  let traceWrap   = null;    // .agent-trace DOM node, created on first step
+  let traceDetails = null;
+  let traceSummary = null;
+
+  // Streaming reply bubble — created on first token
+  let replyBubble  = null;
+  let replyText    = "";
+
+  function ensureTrace() {
+    if (traceWrap) return;
+    const container = document.getElementById("chat-messages");
+    traceWrap    = document.createElement("div");
+    traceWrap.className = "agent-trace";
+    traceDetails = document.createElement("details");
+    traceDetails.open = true;   // expanded while streaming, collapsed when done
+    traceSummary = document.createElement("summary");
+    traceSummary.className = "agent-trace-summary";
+    traceSummary.innerHTML = `<span class="agent-trace-icon">⚙</span> Reasoning…`;
+    traceDetails.appendChild(traceSummary);
+    traceWrap.appendChild(traceDetails);
+    container.appendChild(traceWrap);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function appendTraceStep(step) {
+    ensureTrace();
+    traceSteps.push(step);
+    const row = document.createElement("div");
+    row.className = `agent-step agent-step-${step.step_type}`;
+    if (step.step_type === "tool_call") {
+      const label = step.tool.replace(/_/g, " ");
+      const args  = step.content
+        ? `<div class="agent-step-content"><code class="agent-step-args">${step.content.replace(/</g,"&lt;")}</code></div>`
+        : "";
+      row.innerHTML = `<span class="agent-step-label">🔧 Calling <strong>${label}</strong></span>${args}`;
+    } else {
+      const label = step.tool.replace(/_/g, " ");
+      row.innerHTML =
+        `<span class="agent-step-label">📄 Result from <strong>${label}</strong></span>` +
+        `<div class="agent-step-content agent-step-result">${step.content.replace(/</g,"&lt;")}</div>`;
+    }
+    traceDetails.appendChild(row);
+    document.getElementById("chat-messages").scrollTop = 99999;
+  }
+
+  function finaliseTrace(toolCalls) {
+    if (!traceSummary) return;
+    const names = [...new Set(traceSteps.filter(s => s.step_type === "tool_call").map(s => s.tool.replace(/_/g," ")))];
+    traceSummary.innerHTML =
+      `<span class="agent-trace-icon">⚙</span> ` +
+      `Reasoning trace · ${traceSteps.length} steps` +
+      (names.length ? ` · <span class="agent-trace-tools">${names.join(", ")}</span>` : "");
+    traceDetails.open = false;   // collapse once answer arrives
+  }
+
+  function ensureReplyBubble() {
+    if (replyBubble) return;
+    const container = document.getElementById("chat-messages");
+    replyBubble = document.createElement("div");
+    replyBubble.className = "chat-bubble assistant";
+    container.appendChild(replyBubble);
+    container.scrollTop = container.scrollHeight;
+  }
+
   try {
-    const res = await fetch("/api/chat", {
+    const res = await fetch("/api/chat/stream", {
       method:  "POST",
       headers: { "Content-Type": "application/json" },
       body:    JSON.stringify({ message, history: chatHistory.slice(0, -1) }),
@@ -877,18 +963,73 @@ document.getElementById("chat-form").addEventListener("submit", async e => {
       throw new Error(err.detail || `HTTP ${res.status}`);
     }
 
-    const data = await res.json();
     thinkingBubble.remove();
-    appendBubble("assistant", data.reply, data.sources ?? [], data.tool_calls ?? []);
-    chatHistory.push({ role: "assistant", content: data.reply });
 
-    // If the agent ran search_arxiv, new papers may have been ingested — refresh the
-    // dashboard panels so they appear immediately without requiring a manual reload.
-    if ((data.tool_calls ?? []).includes("search_arxiv")) {
-      await Promise.all([loadTrends(), loadDomains(), loadPapers()]);
-      buildDomainPills();
-      updateSubdomainDropdown();
-      setLastUpdated();
+    // Read the SSE stream line-by-line
+    const reader  = res.body.getReader();
+    const decoder = new TextDecoder();
+    let   buf     = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+
+      // SSE events are separated by double newlines
+      const parts = buf.split("\n\n");
+      buf = parts.pop();   // keep the incomplete last chunk
+
+      for (const part of parts) {
+        const line = part.trim();
+        if (!line.startsWith("data:")) continue;
+        let evt;
+        try { evt = JSON.parse(line.slice(5).trim()); } catch { continue; }
+
+        if (evt.type === "step") {
+          appendTraceStep(evt);
+
+        } else if (evt.type === "token") {
+          ensureReplyBubble();
+          replyText += evt.token;
+          replyBubble.innerHTML = markdownToHtml(replyText);
+          document.getElementById("chat-messages").scrollTop = 99999;
+
+        } else if (evt.type === "done") {
+          finaliseTrace(evt.tool_calls ?? []);
+
+          // Attach sources and tool-call pills to the reply bubble
+          const sources   = evt.sources   ?? [];
+          const toolCalls = evt.tool_calls ?? [];
+          if (sources.length) {
+            const sourcesEl = document.createElement("div");
+            sourcesEl.className = "chat-sources";
+            sourcesEl.innerHTML =
+              "<strong>Sources:</strong><br>" +
+              sources.map(s => `<a href="${s.url}" target="_blank" rel="noopener">${s.title}</a>`).join("");
+            replyBubble.appendChild(sourcesEl);
+          }
+          if (toolCalls.length) {
+            const toolsEl = document.createElement("div");
+            toolsEl.className = "chat-tools";
+            toolsEl.innerHTML =
+              `<span class="chat-tools-label">Tools called:</span>` +
+              toolCalls.map(t => `<span class="chat-tool-pill">${t.replace(/_/g," ")}</span>`).join("");
+            replyBubble.appendChild(toolsEl);
+          }
+
+          chatHistory.push({ role: "assistant", content: replyText });
+
+          if (toolCalls.includes("search_arxiv")) {
+            await Promise.all([loadTrends(), loadDomains(), loadPapers()]);
+            buildDomainPills();
+            updateSubdomainDropdown();
+            setLastUpdated();
+          }
+
+        } else if (evt.type === "error") {
+          throw new Error(evt.message);
+        }
+      }
     }
 
   } catch (err) {

@@ -16,18 +16,26 @@ from ibm_bob_hackathon_1012.storage.db import get_connection
 # Public query functions
 # ---------------------------------------------------------------------------
 
-def get_trends(granularity: str = "week") -> TrendsResponse:
+def get_trends(granularity: str = "day") -> TrendsResponse:
     """
-    Return topic mention counts over time, grouped by week (default) or day.
+    Return topic mention counts over time, grouped by day (default) or week.
     Returns empty labels/datasets when the DB has no data.
     """
-    date_fmt = "%Y-%W" if granularity == "week" else "%Y-%m-%d"
+    # Use day-level grouping by default so single-session data still shows a
+    # meaningful x-axis. Format labels as "Dec 09, 2026" for readability.
+    if granularity == "week":
+        date_fmt = "%Y-%W"
+        label_fmt = "%Y-%W"
+    else:
+        date_fmt = "%Y-%m-%d"
+        label_fmt = "%b %d, %Y"
 
     with get_connection() as conn:
         rows = conn.execute(
             f"""
             SELECT t.topic,
                    strftime(a.published_at, '{date_fmt}') AS period,
+                   ANY_VALUE(strftime(a.published_at, '{label_fmt}')) AS label,
                    COUNT(*) AS cnt
             FROM article_topics t
             JOIN articles a ON a.id = t.article_id
@@ -39,13 +47,18 @@ def get_trends(granularity: str = "week") -> TrendsResponse:
     if not rows:
         return TrendsResponse(labels=[], datasets=[])
 
-    # Collect all unique periods (sorted) as the shared x-axis labels
-    all_periods: list[str] = sorted({r[1] for r in rows})
+    # Build ordered period list preserving sort order; map period key → display label
+    seen: dict[str, str] = {}  # period_key → display_label, insertion-ordered
+    for topic, period_key, display_label, cnt in rows:
+        if period_key not in seen:
+            seen[period_key] = display_label
+    all_periods: list[str] = list(seen.keys())         # sort keys (already ordered)
+    all_labels:  list[str] = [seen[p] for p in all_periods]  # human-readable labels
 
     # Group counts by topic
     topic_counts: dict[str, dict[str, int]] = {}
-    for topic, period, cnt in rows:
-        topic_counts.setdefault(topic, {})[period] = cnt
+    for topic, period_key, display_label, cnt in rows:
+        topic_counts.setdefault(topic, {})[period_key] = cnt
 
     datasets = [
         TopicDataset(
@@ -55,7 +68,7 @@ def get_trends(granularity: str = "week") -> TrendsResponse:
         for topic, period_map in sorted(topic_counts.items())
     ]
 
-    return TrendsResponse(labels=all_periods, datasets=datasets)
+    return TrendsResponse(labels=all_labels, datasets=datasets)
 
 
 def get_trends_json(topic: str = "") -> str:
@@ -160,11 +173,11 @@ def get_papers(topic: str = "", domain: str = "", subdomain: str = "", limit: in
     return PapersResponse(papers=papers)
 
 
-def get_papers_json(topic: str = "", limit: int = 10) -> str:
+def get_papers_json(topic: str = "", domain: str = "", subdomain: str = "", limit: int = 10) -> str:
     """
     Return papers as a raw JSON string — used by the MCP query_papers tool.
     """
-    response = get_papers(topic=topic, limit=limit)
+    response = get_papers(topic=topic, domain=domain, subdomain=subdomain, limit=limit)
     return json.dumps({
         "papers": [p.model_dump() for p in response.papers],
         "count": len(response.papers),

@@ -53,6 +53,8 @@ class SearchArxivInput(BaseModel):
 
 class QueryPapersInput(BaseModel):
     topic: str = ""
+    domain: str = ""
+    subdomain: str = ""
     limit: int = 10
 
 class QueryTrendsInput(BaseModel):
@@ -68,6 +70,13 @@ class QueryDomainsInput(BaseModel):
 class SummariseDataInput(BaseModel):
     context: str = ""
     date_range_days: int = 7
+
+class ReasonOnPapersInput(BaseModel):
+    question: str                   # the specific question to answer
+    domain: str = ""                # e.g. "software_engineering"
+    subdomain: str = ""             # e.g. "code_generation"
+    topic: str = ""                 # e.g. "autonomous_coding"
+    limit: int = 8                  # max papers to reason over
 
 # ---------------------------------------------------------------------------
 # Tool implementations (pure Python, no LangChain dependency here)
@@ -158,9 +167,9 @@ async def _search_arxiv(query: str, max_results: int = 10) -> str:
     return json.dumps({"added": added, "count": len(added)})
 
 
-def _query_papers(topic: str = "", limit: int = 10) -> str:
+def _query_papers(topic: str = "", domain: str = "", subdomain: str = "", limit: int = 10) -> str:
     # Delegates to shared query layer — same data as the dashboard
-    return get_papers_json(topic=topic, limit=limit)
+    return get_papers_json(topic=topic, domain=domain, subdomain=subdomain, limit=limit)
 
 
 def _query_trends(topic: str = "") -> str:
@@ -211,6 +220,73 @@ def _summarise_data(context: str = "", date_range_days: int = 7) -> str:
     return json.dumps({"summary": summary, "data_points": data})
 
 
+def _reason_on_papers(question: str, domain: str = "", subdomain: str = "",
+                      topic: str = "", limit: int = 8) -> str:
+    """
+    Retrieve papers matching the given domain/subdomain/topic filters and use the
+    LLM to reason over them to answer a specific question.
+    Called from a thread (synchronous LLM call).
+    """
+    from ibm_bob_hackathon_1012.config import settings
+    from langchain.chat_models import init_chat_model
+    from langchain_core.messages import HumanMessage
+
+    papers_json = get_papers_json(topic=topic, domain=domain, subdomain=subdomain, limit=limit)
+    papers_data = json.loads(papers_json)
+    papers = papers_data.get("papers", [])
+
+    if not papers:
+        scope = " / ".join(filter(None, [domain, subdomain, topic])) or "all domains"
+        return json.dumps({
+            "answer": (
+                f"No papers found for {scope}. "
+                "Try running 'search_arxiv' first to ingest papers on this topic, "
+                "then call this tool again."
+            ),
+            "papers_used": 0,
+        })
+
+    # Build a compact context block from each paper's title + summary
+    context_lines = []
+    for i, p in enumerate(papers, 1):
+        context_lines.append(
+            f"[{i}] {p['title']}\n"
+            f"    Domain: {p.get('domain','?')} / {p.get('subdomain','?')}\n"
+            f"    Summary: {p.get('summary','')}\n"
+            f"    URL: {p.get('url','')}"
+        )
+    context_block = "\n\n".join(context_lines)
+
+    scope_clause = " / ".join(filter(None, [domain.replace("_"," "), subdomain.replace("_"," "), topic.replace("_"," ")])) or "Agentic AI"
+    prompt = (
+        f"You are an expert research analyst specialising in Agentic AI.\n\n"
+        f"Using ONLY the {len(papers)} papers below (from the {scope_clause} domain), "
+        f"answer the following question with specific references to paper titles:\n\n"
+        f"Question: {question}\n\n"
+        f"Papers:\n{context_block}\n\n"
+        f"Instructions:\n"
+        f"- Ground every claim in one of the papers above.\n"
+        f"- Cite papers by their bracketed number, e.g. [1], [3].\n"
+        f"- Be specific: name techniques, frameworks, or results mentioned in the summaries.\n"
+        f"- If the papers do not contain enough information to answer fully, say so explicitly.\n"
+        f"- Keep the answer to 3-5 paragraphs."
+    )
+
+    try:
+        llm = init_chat_model(
+            settings.llm_model,
+            model_provider=settings.llm_provider,
+            temperature=0.3,
+        )
+        response = llm.invoke([HumanMessage(content=prompt)])
+        answer = response.content if hasattr(response, "content") else str(response)
+    except Exception as e:
+        answer = f"Reasoning failed: {e}"
+
+    sources = [{"title": p["title"], "url": p["url"]} for p in papers]
+    return json.dumps({"answer": answer, "papers_used": len(papers), "sources": sources})
+
+
 # ---------------------------------------------------------------------------
 # MCP Server definition
 # ---------------------------------------------------------------------------
@@ -228,11 +304,15 @@ TOOLS: list[Tool] = [
     Tool(
         name="query_papers",
         description=(
-            "Query the database for papers matching a given topic label. "
-            "Returns a JSON list of papers with title, URL, summary, and sentiment. "
+            "Query the database for stored papers, optionally filtered by topic, domain, and/or subdomain. "
+            "Returns a JSON list of papers with title, URL, LLM summary, and sentiment. "
             "Valid topics: agent_frameworks, multi_agent_systems, tool_use, "
             "planning_and_reasoning, memory_and_context, autonomous_coding, "
-            "ai_safety_alignment, benchmarks_evals, industry_applications, other."
+            "ai_safety_alignment, benchmarks_evals, industry_applications, other. "
+            "Valid domains: healthcare, finance, legal, software_engineering, customer_service, "
+            "scientific_research, education, cybersecurity, manufacturing, general_research, other. "
+            "Use domain='software_engineering' to find papers about Agentic AI in software engineering. "
+            "Use subdomain to narrow further, e.g. subdomain='code_generation'."
         ),
         inputSchema=QueryPapersInput.model_json_schema(),
     ),
@@ -273,6 +353,22 @@ TOOLS: list[Tool] = [
         ),
         inputSchema=SummariseDataInput.model_json_schema(),
     ),
+    Tool(
+        name="reason_on_papers",
+        description=(
+            "Retrieve stored papers for a specific domain, subdomain, or topic and use the LLM "
+            "to reason over them to answer a detailed question. "
+            "Use this when the user asks HOW or WHY questions about a domain — e.g. "
+            "'How is Agentic AI being used in software engineering?', "
+            "'What techniques are used for autonomous coding?', "
+            "'What are the main challenges in AI safety for agents?'. "
+            "Set domain='software_engineering' for software engineering questions. "
+            "Valid domains: healthcare, finance, legal, software_engineering, customer_service, "
+            "scientific_research, education, cybersecurity, manufacturing, general_research, other. "
+            "The tool fetches relevant papers and synthesises a grounded answer citing paper titles."
+        ),
+        inputSchema=ReasonOnPapersInput.model_json_schema(),
+    ),
 ]
 
 
@@ -288,6 +384,8 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
             result = await asyncio.to_thread(
                 _query_papers,
                 topic=arguments.get("topic", ""),
+                domain=arguments.get("domain", ""),
+                subdomain=arguments.get("subdomain", ""),
                 limit=arguments.get("limit", 10),
             )
         elif name == "query_trends":
@@ -310,6 +408,16 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
                 _summarise_data,
                 context=arguments.get("context", ""),
                 date_range_days=arguments.get("date_range_days", 7),
+            )
+        elif name == "reason_on_papers":
+            # _reason_on_papers makes a synchronous LLM call — run off the event loop
+            result = await asyncio.to_thread(
+                _reason_on_papers,
+                question=arguments.get("question", ""),
+                domain=arguments.get("domain", ""),
+                subdomain=arguments.get("subdomain", ""),
+                topic=arguments.get("topic", ""),
+                limit=arguments.get("limit", 8),
             )
         else:
             result = json.dumps({"error": f"Unknown tool: {name}"})

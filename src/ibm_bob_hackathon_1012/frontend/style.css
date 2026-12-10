@@ -174,7 +174,7 @@ main {
 /* ── Chart wrapper ────────────────────────────────────────────────────── */
 .chart-wrap {
   position: relative;
-  height: 380px;          /* taller canvas gives lines room to breathe */
+  height: 440px;          /* extra height so bottom legend doesn't squash plot area */
   margin-top: 0.5rem;
 }
 
@@ -194,9 +194,9 @@ main {
   height: auto !important;
 }
 
-/* ── Domain breakdown chart ───────────────────────────────────────────── */
+/* ── Domain breakdown chart — height set dynamically by renderDomainChart() */
 .domain-chart-wrap {
-  height: 300px;
+  height: 300px;    /* initial/fallback; JS overrides to fit all labels */
   margin-top: 0.5rem;
 }
 
@@ -746,9 +746,118 @@ main {
 .chat-sources a:hover { text-decoration: underline; }
 
 .chat-tools {
-  margin-top: 0.3rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.6rem;
+}
+
+.chat-tools-label {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-right: 0.1rem;
+  flex-shrink: 0;
+}
+
+.chat-tool-pill {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 0.15em 0.6em;
+  border-radius: 999px;
+  background: #1e2a40;
+  border: 1px solid var(--accent);
+  color: var(--accent);
+  text-transform: capitalize;
+  letter-spacing: 0.01em;
+}
+
+/* ── Agent reasoning trace ─────────────────────────────────────────────── */
+.agent-trace {
+  align-self: flex-start;
+  width: 100%;
+  max-width: 92%;
+  margin: 0.25rem 0 0.5rem 0;
+}
+
+.agent-trace details {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: #12161f;
+  overflow: hidden;
+}
+
+.agent-trace-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+.agent-trace-summary::-webkit-details-marker { display: none; }
+.agent-trace-summary::before {
+  content: "▶";
+  font-size: 0.65rem;
+  transition: transform 0.15s;
+  flex-shrink: 0;
+}
+details[open] .agent-trace-summary::before { transform: rotate(90deg); }
+
+.agent-trace-icon { font-size: 0.85rem; }
+
+.agent-trace-tools {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.agent-step {
+  padding: 0.5rem 0.9rem 0.5rem 1.3rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.8rem;
+}
+
+.agent-step-label {
+  display: block;
+  color: var(--muted);
   font-size: 0.75rem;
-  color: #4a5568;
+  margin-bottom: 0.25rem;
+}
+
+.agent-step-label strong { color: var(--accent); }
+
+.agent-step-content {
+  color: #c8d0dc;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.agent-step-args {
+  display: block;
+  font-family: ui-monospace, "Cascadia Code", monospace;
+  font-size: 0.75rem;
+  background: #0d1a26;
+  color: #7dd3fc;
+  padding: 0.3em 0.6em;
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.agent-step-result {
+  font-family: ui-monospace, "Cascadia Code", monospace;
+  font-size: 0.74rem;
+  color: #8892a4;
+  background: #0d111a;
+  padding: 0.3em 0.6em;
+  border-radius: 4px;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 /* ── Chat input form ───────────────────────────────────────────────────── */

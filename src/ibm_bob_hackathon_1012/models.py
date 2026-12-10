@@ -283,8 +283,16 @@ class ChatRequest(BaseModel):
     history: list[ChatMessage] = Field(default_factory=list)
 
 
+class AgentStep(BaseModel):
+    """One intermediate step in the agent's reasoning trace."""
+    type: Literal["thinking", "tool_call", "tool_result"]
+    tool: str = ""        # tool name, for tool_call and tool_result
+    content: str = ""     # reasoning text or tool output summary
+
+
 class ChatResponse(BaseModel):
     """Response body for POST /api/chat"""
     reply: str
     sources: list[SourceRef] = Field(default_factory=list)
     tool_calls: list[str] = Field(default_factory=list)   # names of tools the agent invoked
+    steps: list[AgentStep] = Field(default_factory=list)  # intermediate reasoning trace
