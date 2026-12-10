@@ -174,28 +174,30 @@ main {
 /* ── Chart wrapper ────────────────────────────────────────────────────── */
 .chart-wrap {
   position: relative;
-  height: 320px;
+  height: 380px;          /* taller canvas gives lines room to breathe */
+  margin-top: 0.5rem;
 }
 
 /* Pie view: centred, square-ish, let Chart.js control aspect ratio */
 .chart-wrap.pie-view {
   height: auto;
-  max-height: 420px;
+  max-height: 460px;
   display: flex;
   justify-content: center;
   align-items: center;
 }
 
 .chart-wrap.pie-view canvas {
-  max-width: 420px;
-  max-height: 420px;
+  max-width: 460px;
+  max-height: 460px;
   width: 100% !important;
   height: auto !important;
 }
 
 /* ── Domain breakdown chart ───────────────────────────────────────────── */
 .domain-chart-wrap {
-  height: 280px;
+  height: 300px;
+  margin-top: 0.5rem;
 }
 
 /* ── Domain filter pill bar ───────────────────────────────────────────── */

@@ -139,58 +139,111 @@ function destroyChart() {
 
 function renderLineChart(data) {
   destroyChart();
-  document.getElementById("trends-chart-wrap").classList.remove("hidden");
+  const wrap = document.getElementById("trends-chart-wrap");
+  wrap.classList.remove("hidden");
   document.getElementById("trends-table-wrap").classList.add("hidden");
 
-  trendsChart = new Chart(
-    document.getElementById("trends-chart").getContext("2d"),
-    {
-      type: "line",
-      data: {
-        labels: data.labels,
-        datasets: data.datasets.map(ds => ({
-          label: topicLabel(ds.topic),
-          data: ds.counts,
-          borderColor: topicColour(ds.topic),
-          backgroundColor: topicColour(ds.topic) + "22",
-          borderWidth: 2,
-          pointRadius: 3,
-          tension: 0.3,
-          fill: false,
-        })),
+  // Defer one frame so the browser has laid out the (newly visible) canvas
+  // before Chart.js measures its dimensions — prevents the "no lines" bug.
+  requestAnimationFrame(() => {
+    const opts = chartBaseOptions();
+    opts.plugins.legend = {
+      position: "bottom",
+      labels: {
+        color: "#8892a4",
+        font: { size: 11 },
+        padding: 16,
+        boxWidth: 12,
+        usePointStyle: true,
+        pointStyle: "circle",
       },
-      options: chartBaseOptions(),
-    }
-  );
+    };
+    opts.plugins.tooltip = {
+      mode: "index",
+      intersect: false,
+      backgroundColor: "#1e2130",
+      borderColor: "#2a2d3a",
+      borderWidth: 1,
+      titleColor: "#e2e8f0",
+      bodyColor: "#8892a4",
+      padding: 10,
+    };
+
+    trendsChart = new Chart(
+      document.getElementById("trends-chart").getContext("2d"),
+      {
+        type: "line",
+        data: {
+          labels: data.labels,
+          datasets: data.datasets.map(ds => ({
+            label: topicLabel(ds.topic),
+            data: ds.counts,
+            borderColor: topicColour(ds.topic),
+            backgroundColor: topicColour(ds.topic) + "18",
+            borderWidth: 2.5,
+            pointRadius: 3,
+            pointHoverRadius: 5,
+            tension: 0.35,
+            fill: false,
+          })),
+        },
+        options: opts,
+      }
+    );
+  });
 }
 
 function renderBarChart(data) {
   destroyChart();
-  document.getElementById("trends-chart-wrap").classList.remove("hidden");
+  const wrap = document.getElementById("trends-chart-wrap");
+  wrap.classList.remove("hidden");
   document.getElementById("trends-table-wrap").classList.add("hidden");
 
-  const opts = chartBaseOptions();
-  opts.scales.x.stacked = true;
-  opts.scales.y.stacked = true;
-
-  trendsChart = new Chart(
-    document.getElementById("trends-chart").getContext("2d"),
-    {
-      type: "bar",
-      data: {
-        labels: data.labels,
-        datasets: data.datasets.map(ds => ({
-          label: topicLabel(ds.topic),
-          data: ds.counts,
-          backgroundColor: topicColour(ds.topic) + "cc",
-          borderColor: topicColour(ds.topic),
-          borderWidth: 1,
-          borderRadius: 2,
-        })),
+  requestAnimationFrame(() => {
+    const opts = chartBaseOptions();
+    opts.scales.x.stacked = true;
+    opts.scales.y.stacked = true;
+    opts.plugins.legend = {
+      position: "bottom",
+      labels: {
+        color: "#8892a4",
+        font: { size: 11 },
+        padding: 16,
+        boxWidth: 12,
+        usePointStyle: true,
+        pointStyle: "rect",
       },
-      options: opts,
-    }
-  );
+    };
+    opts.plugins.tooltip = {
+      mode: "index",
+      intersect: false,
+      backgroundColor: "#1e2130",
+      borderColor: "#2a2d3a",
+      borderWidth: 1,
+      titleColor: "#e2e8f0",
+      bodyColor: "#8892a4",
+      padding: 10,
+    };
+
+    trendsChart = new Chart(
+      document.getElementById("trends-chart").getContext("2d"),
+      {
+        type: "bar",
+        data: {
+          labels: data.labels,
+          datasets: data.datasets.map(ds => ({
+            label: topicLabel(ds.topic),
+            data: ds.counts,
+            backgroundColor: topicColour(ds.topic) + "cc",
+            borderColor: topicColour(ds.topic),
+            borderWidth: 1,
+            borderRadius: 3,
+          })),
+        },
+        options: opts,
+      }
+    );
+  });
 }
 
 function renderTableView(data) {
