@@ -2,14 +2,78 @@
  * app.js — Agentic AI Trends Dashboard
  * Owner: Sohan
  *
- * Fetches data from the FastAPI backend and renders:
- *   - Trend timeline line chart  (Chart.js)  ← GET /api/trends
- *   - Papers feed card list                  ← GET /api/papers
- *
- * The Refresh button calls POST /api/refresh then re-renders both.
+ * All data comes from the live FastAPI backend.
+ * Endpoints:
+ *   GET  /api/trends    → { labels: string[], datasets: [{ topic, counts[] }] }
+ *   GET  /api/papers    → { papers: [{ title, url, published_at, summary, topics[], sentiment, domain, subdomain }] }
+ *   GET  /api/domains   → { domains: [{ domain, count, subdomains: [{ subdomain, count }] }] }
+ *   POST /api/refresh   → triggers a fresh crawl (non-fatal if fails)
+ *   POST /api/chat      → { message, history } → { reply, sources[{ title, url }], tool_calls[] }
+ *   POST /api/summarise → { context, date_range_days } → { summary, data_points: { total_papers, top_subdomain, avg_sentiment } }
  */
 
-// ── Colour palette for topics ─────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// 1. Domain / subdomain controlled vocabulary & colour palette
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Ordered list matching models.py DomainLabel — drives pill bar order. */
+const DOMAIN_LABELS = [
+  "healthcare",
+  "finance",
+  "legal",
+  "software_engineering",
+  "customer_service",
+  "scientific_research",
+  "education",
+  "cybersecurity",
+  "manufacturing",
+  "general_research",
+  "other",
+];
+
+/** Per-domain sub-areas — matches models.py DOMAIN_SUBDOMAIN_MAP. */
+const DOMAIN_SUBDOMAIN_MAP = {
+  healthcare:           ["clinical_decision_support", "drug_discovery", "medical_imaging", "patient_monitoring", "administrative_automation"],
+  finance:              ["algorithmic_trading", "fraud_detection", "risk_assessment", "regulatory_compliance", "wealth_management"],
+  legal:                ["contract_review", "legal_research", "compliance_monitoring", "litigation_support"],
+  software_engineering: ["code_generation", "automated_testing", "devops_automation", "code_review", "documentation"],
+  customer_service:     ["conversational_agents", "ticket_routing", "sentiment_analysis", "self_service_automation"],
+  scientific_research:  ["literature_review", "hypothesis_generation", "lab_automation", "data_analysis"],
+  education:            ["personalised_tutoring", "assessment_generation", "student_support", "curriculum_design"],
+  cybersecurity:        ["threat_detection", "vulnerability_analysis", "incident_response", "phishing_simulation"],
+  manufacturing:        ["predictive_maintenance", "process_optimisation", "quality_control", "supply_chain_planning"],
+  general_research:     ["systematic_review", "knowledge_graph_construction", "experimental_design", "benchmarking"],
+  other:                ["other"],
+};
+
+/** Accent colours per domain. */
+const DOMAIN_COLOURS = {
+  healthcare:           "#0ea5e9",
+  finance:              "#10b981",
+  legal:                "#f59e0b",
+  software_engineering: "#6366f1",
+  customer_service:     "#8b5cf6",
+  scientific_research:  "#06b6d4",
+  education:            "#f97316",
+  cybersecurity:        "#ef4444",
+  manufacturing:        "#84cc16",
+  general_research:     "#3b82f6",
+  other:                "#6b7280",
+};
+
+/** "software_engineering" → "Software Engineering" */
+function titleCase(str) {
+  return str.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+}
+
+function domainColour(domain) {
+  return DOMAIN_COLOURS[domain] ?? "#6b7280";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 2. Topic colour palette & helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
 const TOPIC_COLOURS = {
   agent_frameworks:       "#6366f1",
   multi_agent_systems:    "#8b5cf6",
@@ -28,26 +92,59 @@ function topicColour(topic) {
 }
 
 function topicLabel(topic) {
-  return topic.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+  return titleCase(topic);
 }
 
-// ── Trends chart ──────────────────────────────────────────────────────────
+function setLastUpdated() {
+  const el = document.getElementById("last-updated");
+  const now = new Date();
+  const timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  el.textContent = `Updated ${timeStr}`;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 3. Trends chart + view switcher (Line / Bar / Pie / Table)
+// ─────────────────────────────────────────────────────────────────────────────
+
 let trendsChart = null;
+let currentTrendsData = null;  // cached so view switches don't re-fetch
+let currentView = "line";      // "line" | "bar" | "pie" | "table"
 
-async function loadTrends() {
-  const errorEl = document.getElementById("trends-error");
-  errorEl.classList.add("hidden");
+/** Shared Chart.js scale/plugin options for Line and Bar. */
+function chartBaseOptions() {
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: {
+      legend: { labels: { color: "#8892a4", font: { size: 12 } } },
+    },
+    scales: {
+      x: {
+        ticks: { color: "#8892a4", font: { size: 11 } },
+        grid:  { color: "#2a2d3a" },
+      },
+      y: {
+        beginAtZero: true,
+        ticks: { color: "#8892a4", font: { size: 11 }, stepSize: 5 },
+        grid:  { color: "#2a2d3a" },
+      },
+    },
+  };
+}
 
-  try {
-    const res = await fetch("/api/trends");
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = await res.json();
+function destroyChart() {
+  if (trendsChart) { trendsChart.destroy(); trendsChart = null; }
+}
 
-    const ctx = document.getElementById("trends-chart").getContext("2d");
+function renderLineChart(data) {
+  destroyChart();
+  document.getElementById("trends-chart-wrap").classList.remove("hidden");
+  document.getElementById("trends-table-wrap").classList.add("hidden");
 
-    if (trendsChart) trendsChart.destroy();
-
-    trendsChart = new Chart(ctx, {
+  trendsChart = new Chart(
+    document.getElementById("trends-chart").getContext("2d"),
+    {
       type: "line",
       data: {
         labels: data.labels,
@@ -62,90 +159,525 @@ async function loadTrends() {
           fill: false,
         })),
       },
+      options: chartBaseOptions(),
+    }
+  );
+}
+
+function renderBarChart(data) {
+  destroyChart();
+  document.getElementById("trends-chart-wrap").classList.remove("hidden");
+  document.getElementById("trends-table-wrap").classList.add("hidden");
+
+  const opts = chartBaseOptions();
+  opts.scales.x.stacked = true;
+  opts.scales.y.stacked = true;
+
+  trendsChart = new Chart(
+    document.getElementById("trends-chart").getContext("2d"),
+    {
+      type: "bar",
+      data: {
+        labels: data.labels,
+        datasets: data.datasets.map(ds => ({
+          label: topicLabel(ds.topic),
+          data: ds.counts,
+          backgroundColor: topicColour(ds.topic) + "cc",
+          borderColor: topicColour(ds.topic),
+          borderWidth: 1,
+          borderRadius: 2,
+        })),
+      },
+      options: opts,
+    }
+  );
+}
+
+function renderTableView(data) {
+  destroyChart();
+  document.getElementById("trends-chart-wrap").classList.add("hidden");
+  document.getElementById("trends-table-wrap").classList.remove("hidden");
+
+  document.getElementById("trends-table-head").innerHTML =
+    `<th class="topic-col">Topic</th>` +
+    data.labels.map(l => `<th>${l}</th>`).join("");
+
+  document.getElementById("trends-table-body").innerHTML =
+    data.datasets.map(ds => {
+      const cells = ds.counts.map(c => `<td>${c}</td>`).join("");
+      return `<tr>
+        <td class="topic-name" style="border-left: 3px solid ${topicColour(ds.topic)}">
+          ${topicLabel(ds.topic)}
+        </td>${cells}
+      </tr>`;
+    }).join("");
+}
+
+function renderPieChart(data) {
+  destroyChart();
+  const chartWrap = document.getElementById("trends-chart-wrap");
+  chartWrap.classList.remove("hidden");
+  chartWrap.classList.add("pie-view");
+  document.getElementById("trends-table-wrap").classList.add("hidden");
+
+  const labels  = data.datasets.map(ds => topicLabel(ds.topic));
+  const totals  = data.datasets.map(ds => ds.counts.reduce((s, n) => s + n, 0));
+  const colours = data.datasets.map(ds => topicColour(ds.topic));
+
+  trendsChart = new Chart(
+    document.getElementById("trends-chart").getContext("2d"),
+    {
+      type: "doughnut",
+      data: {
+        labels,
+        datasets: [{
+          data: totals,
+          backgroundColor: colours.map(c => c + "d0"),
+          borderColor: colours,
+          borderWidth: 2,
+          hoverOffset: 10,
+        }],
+      },
       options: {
         responsive: true,
-        maintainAspectRatio: false,
-        interaction: { mode: "index", intersect: false },
+        maintainAspectRatio: true,
         plugins: {
           legend: {
-            labels: { color: "#8892a4", font: { size: 12 } },
+            position: "right",
+            labels: { color: "#8892a4", font: { size: 12 }, padding: 14, boxWidth: 14 },
           },
-        },
-        scales: {
-          x: {
-            ticks: { color: "#8892a4", font: { size: 11 } },
-            grid: { color: "#2a2d3a" },
-          },
-          y: {
-            beginAtZero: true,
-            ticks: { color: "#8892a4", font: { size: 11 }, stepSize: 1 },
-            grid: { color: "#2a2d3a" },
+          tooltip: {
+            callbacks: {
+              label: ctx => {
+                const total = ctx.dataset.data.reduce((a, b) => a + b, 0);
+                const pct = ((ctx.parsed / total) * 100).toFixed(1);
+                return ` ${ctx.label}: ${ctx.parsed} mentions (${pct}%)`;
+              },
+            },
           },
         },
       },
-    });
+    }
+  );
+}
+
+function renderCurrentView() {
+  if (!currentTrendsData) return;
+  if (currentView !== "pie") {
+    document.getElementById("trends-chart-wrap").classList.remove("pie-view");
+  }
+  if      (currentView === "line")  renderLineChart(currentTrendsData);
+  else if (currentView === "bar")   renderBarChart(currentTrendsData);
+  else if (currentView === "pie")   renderPieChart(currentTrendsData);
+  else                              renderTableView(currentTrendsData);
+}
+
+async function loadTrends() {
+  const errorEl = document.getElementById("trends-error");
+  const emptyEl = document.getElementById("trends-empty");
+  errorEl.classList.add("hidden");
+  emptyEl.classList.add("hidden");
+
+  try {
+    const res = await fetch("/api/trends");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    currentTrendsData = await res.json();
+
+    if (!currentTrendsData.datasets?.length) {
+      // No data yet — neutral empty state (not an error)
+      destroyChart();
+      document.getElementById("trends-chart-wrap").classList.add("hidden");
+      document.getElementById("trends-table-wrap").classList.add("hidden");
+      document.getElementById("trend-ai-summary").classList.add("hidden");
+      emptyEl.classList.remove("hidden");
+      return;
+    }
+
+    renderCurrentView();
+    loadTrendSummary();
   } catch (err) {
-    errorEl.textContent = `Failed to load trends: ${err.message}`;
+    errorEl.textContent = `Could not load trends: ${err.message}`;
     errorEl.classList.remove("hidden");
   }
 }
 
-// ── Papers feed ───────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// 4. AI Trend Summary (computed locally from live trends data)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Derives a plain-English summary from the live trend data already in
+ * currentTrendsData — no additional network call required.
+ */
+function computeTrendSummary(data) {
+  const totals = data.datasets
+    .map(ds => ({ topic: ds.topic, total: ds.counts.reduce((s, n) => s + n, 0) }))
+    .sort((a, b) => b.total - a.total);
+
+  const top3 = totals.slice(0, 3).map(t => topicLabel(t.topic));
+  const grandTotal = totals.reduce((s, t) => s + t.total, 0);
+  if (grandTotal === 0) return null;
+  const topShare = ((totals[0].total / grandTotal) * 100).toFixed(0);
+
+  const growthRanked = data.datasets.map(ds => {
+    const recent = ds.counts.slice(-2).reduce((s, v) => s + v, 0);
+    const prior  = ds.counts.slice(-4, -2).reduce((s, v) => s + v, 0);
+    return { topic: ds.topic, growth: prior > 0 ? ((recent - prior) / prior) * 100 : 0 };
+  }).sort((a, b) => b.growth - a.growth);
+
+  const fastest = growthRanked[0];
+  const firstDate = data.labels[0];
+  const lastDate  = data.labels[data.labels.length - 1];
+  const weekCount = data.labels.length;
+
+  return `Across ${weekCount} weeks (${firstDate} → ${lastDate}), the top-3 topics are **${top3[0]}**, **${top3[1]}**, and **${top3[2]}** — **${top3[0]}** leads with ${topShare}% of total mentions. The fastest-growing topic in the most recent two-week window is **${topicLabel(fastest.topic)}** (+${fastest.growth.toFixed(0)}% vs prior two weeks).`;
+}
+
+function loadTrendSummary() {
+  if (!currentTrendsData) return;
+
+  const summaryEl = document.getElementById("trend-ai-summary");
+  const textEl    = document.getElementById("trend-ai-summary-text");
+  const statusEl  = document.getElementById("trend-ai-summary-status");
+
+  const summary = computeTrendSummary(currentTrendsData);
+  if (!summary) { summaryEl.classList.add("hidden"); return; }
+
+  summaryEl.classList.remove("hidden");
+  textEl.innerHTML = summary.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  statusEl.textContent = "· live";
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 5. Domain Breakdown chart
+// ─────────────────────────────────────────────────────────────────────────────
+
+let domainChart = null;
+let currentDomainsData = null;
+
+function destroyDomainChart() {
+  if (domainChart) { domainChart.destroy(); domainChart = null; }
+}
+
+async function loadDomains() {
+  const errorEl = document.getElementById("domain-error");
+  const emptyEl = document.getElementById("domain-empty");
+  errorEl.classList.add("hidden");
+  emptyEl.classList.add("hidden");
+
+  try {
+    const res = await fetch("/api/domains");
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    currentDomainsData = await res.json();
+
+    if (!currentDomainsData.domains?.length) {
+      destroyDomainChart();
+      document.getElementById("domain-chart-wrap").classList.add("hidden");
+      emptyEl.classList.remove("hidden");
+      return;
+    }
+
+    document.getElementById("domain-chart-wrap").classList.remove("hidden");
+    renderDomainChart(currentDomainsData);
+  } catch (err) {
+    errorEl.textContent = `Could not load domain data: ${err.message}`;
+    errorEl.classList.remove("hidden");
+  }
+}
+
+function renderDomainChart(data) {
+  destroyDomainChart();
+
+  const sorted  = [...data.domains].sort((a, b) => b.count - a.count);
+  const labels  = sorted.map(d => titleCase(d.domain));
+  const counts  = sorted.map(d => d.count);
+  const colours = sorted.map(d => domainColour(d.domain));
+
+  domainChart = new Chart(
+    document.getElementById("domain-chart").getContext("2d"),
+    {
+      type: "bar",
+      data: {
+        labels,
+        datasets: [{
+          label: "Papers",
+          data: counts,
+          backgroundColor: colours.map(c => c + "cc"),
+          borderColor: colours,
+          borderWidth: 1,
+          borderRadius: 4,
+        }],
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: ctx => ` ${ctx.parsed.x} paper${ctx.parsed.x !== 1 ? "s" : ""}`,
+            },
+          },
+        },
+        scales: {
+          x: {
+            beginAtZero: true,
+            ticks: { color: "#8892a4", font: { size: 11 }, stepSize: 1 },
+            grid:  { color: "#2a2d3a" },
+          },
+          y: {
+            ticks: { color: "#8892a4", font: { size: 12 } },
+            grid:  { display: false },
+          },
+        },
+      },
+    }
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 6. Domain filter pill bar + subdomain dropdown
+// ─────────────────────────────────────────────────────────────────────────────
+
+let activeDomain = "";   // "" = All
+
+/**
+ * Render pill buttons for each domain present in currentDomainsData.
+ * Domains not returned by the API are shown as disabled.
+ */
+function buildDomainPills() {
+  const container = document.getElementById("domain-pills");
+
+  const presentDomains = new Set(
+    (currentDomainsData?.domains ?? []).map(d => d.domain)
+  );
+
+  const pills = [{ key: "", label: "All" }, ...DOMAIN_LABELS.map(d => ({ key: d, label: titleCase(d) }))];
+
+  container.innerHTML = pills.map(({ key, label }) => {
+    const isActive  = key === activeDomain;
+    const isPresent = key === "" || presentDomains.has(key);
+    const colour    = key ? domainColour(key) : "";
+    const inlineStyle = isActive && colour ? `background:${colour};` : "";
+
+    return `<button
+      class="domain-pill${isActive ? " active" : ""}"
+      data-domain="${key}"
+      style="${inlineStyle}"
+      ${!isPresent ? "disabled" : ""}
+      title="${label}"
+    >${label}</button>`;
+  }).join("");
+
+  container.querySelectorAll(".domain-pill:not([disabled])").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeDomain = btn.dataset.domain;
+      buildDomainPills();
+      updateSubdomainDropdown();
+      loadPapers();
+    });
+  });
+}
+
+/**
+ * Populate the subdomain dropdown from currentDomainsData for the active domain.
+ * Only subdomains present in the API response are offered.
+ */
+function updateSubdomainDropdown() {
+  const select   = document.getElementById("subdomain-filter");
+  const previous = select.value;
+
+  let available = [];
+  if (activeDomain) {
+    const domainEntry = (currentDomainsData?.domains ?? []).find(d => d.domain === activeDomain);
+    if (domainEntry) {
+      // Guard: subdomains may be null/missing in some backend responses
+      const subdSet = new Set((domainEntry.subdomains ?? []).map(s => s.subdomain));
+      available = (DOMAIN_SUBDOMAIN_MAP[activeDomain] ?? []).filter(s => subdSet.has(s));
+    }
+  }
+
+  select.innerHTML = `<option value="">All subdomains</option>` +
+    available.map(s => `<option value="${s}">${titleCase(s)}</option>`).join("");
+
+  if (available.includes(previous)) select.value = previous;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 7. Papers feed
+// ─────────────────────────────────────────────────────────────────────────────
+
 function sentimentClass(score) {
-  if (score > 0.1) return "pos";
+  if (score > 0.1)  return "pos";
   if (score < -0.1) return "neg";
   return "neu";
 }
 
 function sentimentLabel(score) {
-  if (score > 0.1) return `▲ ${(score * 100).toFixed(0)}%`;
+  if (score > 0.1)  return `▲ ${(score * 100).toFixed(0)}%`;
   if (score < -0.1) return `▼ ${(Math.abs(score) * 100).toFixed(0)}%`;
   return "neutral";
 }
 
 function renderPaperCard(paper) {
-  const sc = sentimentClass(paper.sentiment);
-  const tags = paper.topics
+  // Defensive null handling — every field may be absent from the live API response
+  const sentiment = paper.sentiment ?? 0;
+  const sc        = sentimentClass(sentiment);
+  const tags      = (paper.topics ?? [])
     .map(t => `<span class="tag">${topicLabel(t)}</span>`)
     .join("");
 
+  let badges = "";
+  if (paper.domain) {
+    const col = domainColour(paper.domain);
+    badges += `<span class="domain-badge" style="background:${col}">${titleCase(paper.domain)}</span>`;
+  }
+  if (paper.subdomain) {
+    const col = domainColour(paper.domain || "other");
+    badges += `<span class="subdomain-badge" style="background:${col}">${titleCase(paper.subdomain)}</span>`;
+  }
+
+  // Escape title/summary to prevent XSS from API data
+  const safeTitle   = (paper.title   ?? "Untitled").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const safeSummary = (paper.summary ?? "").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const safeUrl     = paper.url ?? "#";
+  const safeDate    = paper.published_at ?? "";
+
   return `
     <article class="paper-card">
-      <h3><a href="${paper.url}" target="_blank" rel="noopener">${paper.title}</a></h3>
+      <h3><a href="${safeUrl}" target="_blank" rel="noopener">${safeTitle}</a></h3>
+      ${badges ? `<div class="paper-badges">${badges}</div>` : ""}
       <div class="paper-meta">
-        <span>${paper.published_at}</span>
-        <span class="sentiment-badge ${sc}">${sentimentLabel(paper.sentiment)}</span>
+        <span>${safeDate}</span>
+        <span class="sentiment-badge ${sc}">${sentimentLabel(sentiment)}</span>
       </div>
-      <p class="paper-summary">${paper.summary}</p>
-      <div class="topic-tags">${tags}</div>
+      <p class="paper-summary">${safeSummary}</p>
+      ${tags ? `<div class="topic-tags">${tags}</div>` : ""}
     </article>`;
 }
 
+/**
+ * Fetches papers from GET /api/papers with domain, subdomain, and topic filters.
+ * Query params: domain=, subdomain=, topic=
+ */
 async function loadPapers() {
-  const listEl = document.getElementById("papers-list");
-  const errorEl = document.getElementById("papers-error");
+  const listEl          = document.getElementById("papers-list");
+  const errorEl         = document.getElementById("papers-error");
+  const topicFilter     = document.getElementById("topic-filter").value;
+  const subdomainFilter = document.getElementById("subdomain-filter").value;
+
   errorEl.classList.add("hidden");
   listEl.innerHTML = `<div class="loading">Loading papers…</div>`;
 
   try {
-    const res = await fetch("/api/papers");
+    const params = new URLSearchParams();
+    if (activeDomain)    params.set("domain",    activeDomain);
+    if (subdomainFilter) params.set("subdomain", subdomainFilter);
+    if (topicFilter)     params.set("topic",     topicFilter);
+
+    const res = await fetch(`/api/papers?${params.toString()}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
 
-    if (data.papers.length === 0) {
-      listEl.innerHTML = `<div class="loading">No papers found — try refreshing.</div>`;
+    if (!data.papers?.length) {
+      listEl.innerHTML = `<div class="empty-state">No papers found — try broadening the filters or click <strong>↻ Refresh Data</strong>.</div>`;
       return;
     }
 
     listEl.innerHTML = data.papers.map(renderPaperCard).join("");
   } catch (err) {
     listEl.innerHTML = "";
-    errorEl.textContent = `Failed to load papers: ${err.message}`;
+    errorEl.textContent = `Could not load papers: ${err.message}`;
     errorEl.classList.remove("hidden");
   }
 }
 
-// ── Refresh button ────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
+// 8. Summarise This View  →  POST /api/summarise
+// ─────────────────────────────────────────────────────────────────────────────
+
+document.getElementById("summarise-btn").addEventListener("click", async () => {
+  const btn       = document.getElementById("summarise-btn");
+  const box       = document.getElementById("summarise-box");
+  const textEl    = document.getElementById("summarise-text");
+  const statusEl  = document.getElementById("summarise-status");
+  const dpEl      = document.getElementById("summarise-datapoints");
+  const errorEl   = document.getElementById("summarise-error");
+
+  errorEl.classList.add("hidden");
+  box.classList.remove("hidden");
+  textEl.innerHTML = "Summarising…";
+  dpEl.classList.add("hidden");
+  btn.disabled = true;
+  statusEl.textContent = "";
+
+  try {
+    const topicFilter     = document.getElementById("topic-filter").value;
+    const subdomainFilter = document.getElementById("subdomain-filter").value;
+    const contextParts    = [];
+    if (activeDomain)    contextParts.push(activeDomain);
+    if (subdomainFilter) contextParts.push(subdomainFilter);
+    if (topicFilter)     contextParts.push(topicFilter);
+    const context = contextParts.join(", ") || "all";
+
+    const res = await fetch("/api/summarise", {
+      method:  "POST",
+      headers: { "Content-Type": "application/json" },
+      body:    JSON.stringify({ context, date_range_days: 7 }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const result = await res.json();
+
+    // Guard: summary may be missing if the backend returns a partial response
+    const summaryText = result.summary ?? "No summary returned by the server.";
+    textEl.innerHTML = summaryText.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    statusEl.textContent = "· groq";
+
+    const dp    = result.data_points ?? {};
+    const chips = [
+      { label: "Total papers",  value: dp.total_papers  ?? "—" },
+      { label: "Top subdomain", value: dp.top_subdomain ?? "—" },
+      {
+        label: "Avg sentiment",
+        value: dp.avg_sentiment != null ? `${(dp.avg_sentiment * 100).toFixed(0)}%` : "—",
+      },
+    ];
+
+    dpEl.innerHTML = chips.map(c => `
+      <div class="datapoint">
+        <div class="datapoint-label">${c.label}</div>
+        <div class="datapoint-value">${c.value}</div>
+      </div>`).join("");
+    dpEl.classList.remove("hidden");
+
+  } catch (err) {
+    textEl.textContent = "";
+    errorEl.textContent = `Summarise failed: ${err.message}`;
+    errorEl.classList.remove("hidden");
+    box.classList.add("hidden");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 9. View switcher
+// ─────────────────────────────────────────────────────────────────────────────
+
+document.querySelectorAll(".view-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".view-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    currentView = btn.dataset.view;
+    renderCurrentView();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 10. Refresh button  →  POST /api/refresh
+// ─────────────────────────────────────────────────────────────────────────────
+
 document.getElementById("refresh-btn").addEventListener("click", async () => {
   const btn = document.getElementById("refresh-btn");
   btn.disabled = true;
@@ -154,39 +686,81 @@ document.getElementById("refresh-btn").addEventListener("click", async () => {
   try {
     await fetch("/api/refresh", { method: "POST" });
   } catch (_) {
-    // non-fatal — still reload the data
+    // non-fatal — still reload panels even if refresh POST fails
   }
 
-  await Promise.all([loadTrends(), loadPapers()]);
+  await Promise.all([loadTrends(), loadDomains(), loadPapers()]);
+  buildDomainPills();
+  updateSubdomainDropdown();
+  setLastUpdated();
   btn.disabled = false;
   btn.textContent = "↻ Refresh Data";
 });
 
-// ── Initial load ──────────────────────────────────────────────────────────
-loadTrends();
-loadPapers();
+// ─────────────────────────────────────────────────────────────────────────────
+// 11. Filter change listeners
+// ─────────────────────────────────────────────────────────────────────────────
 
-// ── Chat assistant ────────────────────────────────────────────────────────
-const chatHistory = [];   // { role: "user"|"assistant", content: string }
+document.getElementById("topic-filter").addEventListener("change", () => loadPapers());
+document.getElementById("subdomain-filter").addEventListener("change", () => loadPapers());
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 12. Floating chat drawer
+// ─────────────────────────────────────────────────────────────────────────────
+
+const chatDrawer   = document.getElementById("chat-drawer");
+const chatBackdrop = document.getElementById("chat-backdrop");
+const chatFab      = document.getElementById("chat-fab");
+
+function openChat() {
+  chatDrawer.classList.add("open");
+  chatDrawer.setAttribute("aria-hidden", "false");
+  chatBackdrop.classList.remove("hidden");
+  chatFab.setAttribute("aria-label", "Close AI assistant");
+  document.getElementById("chat-input").focus();
+}
+
+function closeChat() {
+  chatDrawer.classList.remove("open");
+  chatDrawer.setAttribute("aria-hidden", "true");
+  chatBackdrop.classList.add("hidden");
+  chatFab.setAttribute("aria-label", "Open AI assistant");
+  chatFab.focus();
+}
+
+chatFab.addEventListener("click", () => {
+  chatDrawer.classList.contains("open") ? closeChat() : openChat();
+});
+document.getElementById("chat-close").addEventListener("click", closeChat);
+chatBackdrop.addEventListener("click", closeChat);
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && chatDrawer.classList.contains("open")) closeChat();
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 13. Chat assistant  →  POST /api/chat
+// ─────────────────────────────────────────────────────────────────────────────
+
+const chatHistory = [];
 
 function appendBubble(role, content, sources = [], toolCalls = []) {
   const container = document.getElementById("chat-messages");
-
-  const bubble = document.createElement("div");
+  const bubble    = document.createElement("div");
   bubble.className = `chat-bubble ${role}`;
   bubble.textContent = content;
 
   if (sources.length > 0) {
     const sourcesEl = document.createElement("div");
     sourcesEl.className = "chat-sources";
-    sourcesEl.innerHTML = "<strong>Sources:</strong><br>" +
+    sourcesEl.innerHTML =
+      "<strong>Sources:</strong><br>" +
       sources.map(s => `<a href="${s.url}" target="_blank" rel="noopener">${s.title}</a>`).join("");
     bubble.appendChild(sourcesEl);
   }
 
   if (toolCalls.length > 0) {
     const toolsEl = document.createElement("div");
-    toolsEl.className = "chat-tools";
+    toolsEl.className  = "chat-tools";
     toolsEl.textContent = `Tools used: ${toolCalls.join(", ")}`;
     bubble.appendChild(toolsEl);
   }
@@ -200,35 +774,29 @@ function appendThinking() {
   return appendBubble("thinking", "Searching and reasoning…");
 }
 
-document.getElementById("chat-form").addEventListener("submit", async (e) => {
+document.getElementById("chat-form").addEventListener("submit", async e => {
   e.preventDefault();
 
-  const input = document.getElementById("chat-input");
+  const input   = document.getElementById("chat-input");
   const sendBtn = document.getElementById("chat-send");
   const errorEl = document.getElementById("chat-error");
   const message = input.value.trim();
-
   if (!message) return;
 
   errorEl.classList.add("hidden");
   input.value = "";
   sendBtn.disabled = true;
 
-  // Show user bubble + add to history
   appendBubble("user", message);
   chatHistory.push({ role: "user", content: message });
-
-  // Show thinking indicator
   const thinkingBubble = appendThinking();
 
   try {
     const res = await fetch("/api/chat", {
-      method: "POST",
+      method:  "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, history: chatHistory.slice(0, -1) }),
+      body:    JSON.stringify({ message, history: chatHistory.slice(0, -1) }),
     });
-
-    thinkingBubble.remove();
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({ detail: `HTTP ${res.status}` }));
@@ -236,17 +804,37 @@ document.getElementById("chat-form").addEventListener("submit", async (e) => {
     }
 
     const data = await res.json();
-    appendBubble("assistant", data.reply, data.sources || [], data.tool_calls || []);
+    thinkingBubble.remove();
+    appendBubble("assistant", data.reply, data.sources ?? [], data.tool_calls ?? []);
     chatHistory.push({ role: "assistant", content: data.reply });
+
+    // If the agent ran search_arxiv, new papers may have been ingested — refresh the
+    // dashboard panels so they appear immediately without requiring a manual reload.
+    if ((data.tool_calls ?? []).includes("search_arxiv")) {
+      await Promise.all([loadTrends(), loadDomains(), loadPapers()]);
+      buildDomainPills();
+      updateSubdomainDropdown();
+      setLastUpdated();
+    }
 
   } catch (err) {
     thinkingBubble.remove();
     errorEl.textContent = `Assistant error: ${err.message}`;
     errorEl.classList.remove("hidden");
-    // Remove last user message from history on error
     chatHistory.pop();
   } finally {
     sendBtn.disabled = false;
     input.focus();
   }
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 14. Initial load
+// ─────────────────────────────────────────────────────────────────────────────
+
+(async () => {
+  await Promise.all([loadTrends(), loadDomains(), loadPapers()]);
+  buildDomainPills();
+  updateSubdomainDropdown();
+  setLastUpdated();
+})();
