@@ -8,6 +8,7 @@ discovers the tools it exposes, and uses them in a ReAct loop.
 
 from __future__ import annotations
 
+import re
 import sys
 import json
 from pathlib import Path
@@ -272,80 +273,57 @@ async def stream_chat_async(
         lc_history.append(HumanMessage(content=message))
         input_messages = [SystemMessage(content=_SYSTEM_PROMPT)] + lc_history
 
+        # Use ainvoke (same as batch) to avoid concurrent stdio session issues
+        # on Windows where astream_events spawns overlapping subprocesses.
+        result = await agent.ainvoke({"messages": input_messages})
+
+        # ── Emit steps from the message trace ─────────────────────────────
         tool_names_used: list[str] = []
-        all_messages: list = []
+        final_msg = result["messages"][-1]
 
-        # astream_events v2 yields typed events as the agent runs
-        async for event in agent.astream_events(
-            {"messages": input_messages},
-            version="v2",
-        ):
-            kind = event.get("event", "")
-            name = event.get("name", "")
-            data = event.get("data", {})
-
-            # ── Tool call start: agent decided to call a tool ──────────────
-            if kind == "on_tool_start":
-                tool_name = name or ""
-                args = data.get("input", {}) or {}
-                args_str = ", ".join(
-                    f"{k}={repr(v)}" for k, v in args.items()
-                ) if args else ""
-                if tool_name and tool_name not in tool_names_used:
-                    tool_names_used.append(tool_name)
-                yield _sse({
-                    "type": "step",
-                    "step_type": "tool_call",
-                    "tool": tool_name,
-                    "content": args_str,
-                })
-
-            # ── Tool call end: tool returned a result ──────────────────────
-            elif kind == "on_tool_end":
-                tool_name = name or ""
-                raw = ""
-                output = data.get("output", "")
-                if isinstance(output, str):
-                    raw = output
-                elif hasattr(output, "content"):
-                    oc = output.content or ""
-                    if isinstance(oc, list):
-                        raw = " ".join(
-                            b.get("text", "") if isinstance(b, dict) else str(b)
-                            for b in oc
-                        )
-                    else:
-                        raw = oc
+        for msg in result["messages"]:
+            msg_type = type(msg).__name__
+            if msg_type == "AIMessage" and msg is not final_msg:
+                thinking = (getattr(msg, "content", "") or "").strip()
+                if isinstance(thinking, list):
+                    thinking = " ".join(
+                        b.get("text", "") if isinstance(b, dict) else str(b)
+                        for b in thinking
+                    ).strip()
+                if thinking:
+                    yield _sse({"type": "step", "step_type": "thinking", "tool": "", "content": thinking})
+                for tc in (getattr(msg, "tool_calls", []) or []):
+                    tool_name = tc.get("name", "") if isinstance(tc, dict) else getattr(tc, "name", "")
+                    args = tc.get("args", {}) if isinstance(tc, dict) else getattr(tc, "args", {})
+                    args_str = ", ".join(f"{k}={repr(v)}" for k, v in args.items()) if args else ""
+                    if tool_name and tool_name not in tool_names_used:
+                        tool_names_used.append(tool_name)
+                    yield _sse({"type": "step", "step_type": "tool_call", "tool": tool_name, "content": args_str})
+            elif msg_type == "ToolMessage":
+                tool_name = getattr(msg, "name", "") or ""
+                content = getattr(msg, "content", "")
+                if isinstance(content, list):
+                    raw = " ".join(
+                        b.get("text", "") if isinstance(b, dict) else str(b)
+                        for b in content
+                    ).strip()
+                else:
+                    raw = (content or "").strip()
                 summary = raw[:300] + ("…" if len(raw) > 300 else "")
-                yield _sse({
-                    "type": "step",
-                    "step_type": "tool_result",
-                    "tool": tool_name,
-                    "content": summary,
-                })
+                yield _sse({"type": "step", "step_type": "tool_result", "tool": tool_name, "content": summary})
 
-            # ── LLM token: stream final reply token-by-token ──────────────
-            elif kind == "on_chat_model_stream":
-                chunk = data.get("chunk")
-                token = ""
-                if chunk is not None:
-                    if hasattr(chunk, "content"):
-                        token = chunk.content or ""
-                    elif isinstance(chunk, str):
-                        token = chunk
-                # Only stream tokens that are NOT part of a tool-calling turn
-                # (tool-calling AIMessages have empty content)
-                if token:
-                    yield _sse({"type": "token", "token": token})
+        # ── Stream final reply as word-level tokens ────────────────────────
+        reply_text = final_msg.content if hasattr(final_msg, "content") else str(final_msg)
+        if isinstance(reply_text, list):
+            reply_text = " ".join(
+                b.get("text", "") if isinstance(b, dict) else str(b)
+                for b in reply_text
+            )
+        # Yield in ~word-sized chunks so the UI feels responsive
+        for token in re.findall(r'\S+\s*', reply_text):
+            yield _sse({"type": "token", "token": token})
 
-            # ── Collect full messages for source extraction ────────────────
-            elif kind == "on_chain_end" and name == "LangGraph":
-                output = data.get("output", {})
-                msgs = output.get("messages", []) if isinstance(output, dict) else []
-                all_messages = msgs
-
-        # Extract sources from collected messages
-        sources = _extract_sources(all_messages)
+        sources = _extract_sources(result["messages"])
         yield _sse({
             "type": "done",
             "sources": [s.model_dump() for s in sources],
