@@ -285,21 +285,29 @@ async def handle_call_tool(name: str, arguments: dict) -> list[TextContent]:
                 max_results=arguments.get("max_results", 10),
             )
         elif name == "query_papers":
-            result = _query_papers(
+            result = await asyncio.to_thread(
+                _query_papers,
                 topic=arguments.get("topic", ""),
                 limit=arguments.get("limit", 10),
             )
         elif name == "query_trends":
-            result = _query_trends(topic=arguments.get("topic", ""))
+            result = await asyncio.to_thread(
+                _query_trends, topic=arguments.get("topic", "")
+            )
         elif name == "query_mentions":
-            result = _query_mentions(
+            result = await asyncio.to_thread(
+                _query_mentions,
                 entity_type=arguments.get("entity_type", ""),
                 limit=arguments.get("limit", 15),
             )
         elif name == "query_domains":
-            result = _query_domains(domain=arguments.get("domain", ""))
+            result = await asyncio.to_thread(
+                _query_domains, domain=arguments.get("domain", "")
+            )
         elif name == "summarise_data":
-            result = _summarise_data(
+            # _summarise_data makes a synchronous LLM call — run off the event loop
+            result = await asyncio.to_thread(
+                _summarise_data,
                 context=arguments.get("context", ""),
                 date_range_days=arguments.get("date_range_days", 7),
             )
