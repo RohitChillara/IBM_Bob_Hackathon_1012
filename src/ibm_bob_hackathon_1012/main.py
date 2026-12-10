@@ -26,6 +26,9 @@ from ibm_bob_hackathon_1012.api.trends import router as trends_router
 from ibm_bob_hackathon_1012.api.papers import router as papers_router
 from ibm_bob_hackathon_1012.api.chat import router as chat_router
 from ibm_bob_hackathon_1012.api.refresh import router as refresh_router
+from ibm_bob_hackathon_1012.api.domains import router as domains_router
+from ibm_bob_hackathon_1012.api.sentiment import router as sentiment_router
+from ibm_bob_hackathon_1012.api.summarise import router as summarise_router
 
 
 @asynccontextmanager
@@ -51,6 +54,9 @@ app.include_router(trends_router,  prefix="/api")
 app.include_router(papers_router,  prefix="/api")
 app.include_router(chat_router,    prefix="/api")
 app.include_router(refresh_router, prefix="/api")
+app.include_router(domains_router, prefix="/api")
+app.include_router(sentiment_router, prefix="/api")
+app.include_router(summarise_router, prefix="/api")
 
 # ---------------------------------------------------------------------------
 # Serve the HTML/CSS/JS frontend as static files

@@ -203,11 +203,62 @@ class PaperItem(BaseModel):
     sentiment: float
     domain: str = "other"        # DomainLabel value — used by frontend filter + badges
     subdomain: str = "other"     # SubDomainLabel value — used by frontend badges
+    source: str = "arxiv"        # arxiv | newsapi | hackernews
 
 
 class PapersResponse(BaseModel):
     """Response shape for GET /api/papers"""
     papers: list[PaperItem]
+
+
+class SubdomainCount(BaseModel):
+    """Subdomain count within a domain."""
+    subdomain: str
+    count: int
+
+
+class DomainCount(BaseModel):
+    """Domain count with nested subdomain breakdown."""
+    domain: str
+    count: int
+    subdomains: list[SubdomainCount]
+
+
+class DomainsResponse(BaseModel):
+    """Response shape for GET /api/domains"""
+    domains: list[DomainCount]
+
+
+class SentimentDataset(BaseModel):
+    """One topic's weekly average sentiment time-series."""
+    topic: str
+    sentiments: list[float]
+
+
+class SentimentResponse(BaseModel):
+    """Response shape for GET /api/sentiment"""
+    labels: list[str]            # week strings e.g. ["2024-50", ...]
+    datasets: list[SentimentDataset]
+
+
+class SummariseRequest(BaseModel):
+    """Request body for POST /api/summarise"""
+    context: str = ""            # domain label or free-text context
+    date_range_days: int = Field(default=7, ge=1, le=90)
+
+
+class SummariseDataPoints(BaseModel):
+    """Key stats extracted from the DB for the summary."""
+    total_papers: int
+    top_domain: str
+    top_subdomain: str
+    avg_sentiment: float
+
+
+class SummariseResponse(BaseModel):
+    """Response body for POST /api/summarise"""
+    summary: str
+    data_points: SummariseDataPoints
 
 
 # ---------------------------------------------------------------------------

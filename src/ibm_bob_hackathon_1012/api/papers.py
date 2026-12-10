@@ -16,10 +16,12 @@ router = APIRouter()
 @router.get("/papers", response_model=PapersResponse)
 def get_papers_endpoint(
     topic: str = Query(default="", description="Filter by topic label"),
+    domain: str = Query(default="", description="Filter by domain label (e.g. software_engineering)"),
     limit: int = Query(default=20, ge=1, le=100),
 ) -> PapersResponse:
     """
-    Returns the latest papers/articles with LLM-generated summaries.
+    Returns the latest papers/articles with LLM-generated summaries,
+    including domain and subdomain classification for each paper.
     Query logic lives in storage/queries.get_papers().
     """
-    return get_papers(topic=topic, limit=limit)
+    return get_papers(topic=topic, domain=domain, limit=limit)
