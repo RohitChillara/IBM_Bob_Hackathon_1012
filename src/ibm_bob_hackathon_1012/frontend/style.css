@@ -73,55 +73,6 @@ header h1 {
   white-space: nowrap;
 }
 
-/* ── Mock/Live toggle ─────────────────────────────────────────────────── */
-.mock-toggle {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  cursor: pointer;
-  user-select: none;
-}
-
-.mock-toggle input[type="checkbox"] {
-  appearance: none;
-  -webkit-appearance: none;
-  width: 32px;
-  height: 18px;
-  background: var(--border);
-  border-radius: 999px;
-  position: relative;
-  cursor: pointer;
-  transition: background 0.2s;
-  flex-shrink: 0;
-}
-
-.mock-toggle input[type="checkbox"]::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--muted);
-  transition: left 0.2s, background 0.2s;
-}
-
-.mock-toggle input[type="checkbox"]:checked {
-  background: #2d3148;
-}
-
-.mock-toggle input[type="checkbox"]:checked::after {
-  left: 16px;
-  background: var(--accent);
-}
-
-.mock-toggle-label {
-  font-size: 0.78rem;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
 /* ── Buttons ──────────────────────────────────────────────────────────── */
 .btn-refresh {
   background: var(--accent);
@@ -242,12 +193,56 @@ main {
   height: auto !important;
 }
 
+/* ── Domain breakdown chart ───────────────────────────────────────────── */
+.domain-chart-wrap {
+  height: 280px;
+}
+
+/* ── Domain filter pill bar ───────────────────────────────────────────── */
+.domain-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.domain-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.domain-pill {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+}
+
+.domain-pill:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.domain-pill.active {
+  color: #fff;
+  border-color: transparent;
+}
+
 /* ── Papers filter ────────────────────────────────────────────────────── */
 .papers-filter {
   display: flex;
   align-items: center;
   gap: 0.6rem;
   margin-bottom: 1rem;
+  flex-wrap: wrap;
 }
 
 .filter-label {
@@ -310,6 +305,32 @@ main {
   color: #c8d0dc;
   line-height: 1.55;
   margin-bottom: 0.6rem;
+}
+
+/* ── Domain & subdomain badges on paper cards ─────────────────────────── */
+.paper-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+}
+
+.domain-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  opacity: 0.92;
+  color: #fff;
+}
+
+.subdomain-badge {
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  opacity: 0.75;
+  color: #fff;
 }
 
 .topic-tags {
@@ -390,6 +411,101 @@ main {
   background: #1e2232;
 }
 
+/* ── Summarise This View section ──────────────────────────────────────── */
+.summarise-section {
+  margin-top: 1.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+}
+
+.btn-summarise {
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  padding: 0.5rem 1.1rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+  white-space: nowrap;
+}
+.btn-summarise:hover {
+  background: var(--accent);
+  color: #fff;
+}
+.btn-summarise:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.summarise-box {
+  margin-top: 1rem;
+  padding: 1rem 1.25rem;
+  background: #111827;
+  border: 1px solid #1e3a5f;
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.summarise-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
+}
+
+.summarise-icon {
+  color: var(--accent);
+  font-size: 0.95rem;
+  flex-shrink: 0;
+}
+
+.summarise-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.summarise-status {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-left: auto;
+  font-style: italic;
+}
+
+.summarise-text {
+  font-size: 0.9rem;
+  color: #c8d0dc;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.summarise-datapoints {
+  margin-top: 0.75rem;
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.datapoint {
+  background: #1a2535;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.9rem;
+  font-size: 0.82rem;
+}
+
+.datapoint-label {
+  color: var(--muted);
+  font-size: 0.75rem;
+  margin-bottom: 0.15rem;
+}
+
+.datapoint-value {
+  color: var(--text);
+  font-weight: 600;
+}
+
 /* ── AI Trend Summary block ───────────────────────────────────────────── */
 .trend-ai-summary {
   margin-top: 1.25rem;
@@ -439,6 +555,15 @@ main {
 .loading { color: var(--muted); font-size: 0.9rem; padding: 1rem 0; }
 .error { color: var(--negative); font-size: 0.875rem; padding: 0.75rem 0; }
 .hidden { display: none; }
+.empty-state {
+  font-size: 0.875rem;
+  color: var(--muted);
+  padding: 1.25rem 0.5rem;
+  text-align: center;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  margin-top: 0.75rem;
+}
 
 /* ── Floating chat FAB ─────────────────────────────────────────────────── */
 .chat-fab {

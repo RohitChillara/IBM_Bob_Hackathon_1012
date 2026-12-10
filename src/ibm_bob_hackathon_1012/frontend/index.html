@@ -15,12 +15,7 @@
         <p class="subtitle">Live analysis of research papers and news · powered by arXiv + Groq</p>
       </div>
       <div class="header-controls">
-        <!-- Data-source toggle: set USE_MOCK = false in app.js to switch to live API -->
-        <label class="mock-toggle" title="Toggle between mock data and live API">
-          <input type="checkbox" id="mock-toggle" checked />
-          <span class="mock-toggle-label">Mock data</span>
-        </label>
-        <span id="last-updated" class="last-updated" aria-live="polite">Not loaded yet</span>
+        <span id="last-updated" class="last-updated" aria-live="polite">Loading…</span>
         <button id="refresh-btn" class="btn-refresh">↻ Refresh Data</button>
       </div>
     </div>
@@ -34,21 +29,18 @@
           <h2>Topic Trends Over Time</h2>
           <p class="card-desc">Weekly mention counts per Agentic AI sub-topic across all sources.</p>
         </div>
-        <!-- View switcher: Line / Bar / Pie / Table — all render the same MOCK_TRENDS data -->
         <div class="view-switcher" role="group" aria-label="Chart view">
           <button class="view-btn active" data-view="line" title="Line chart">Line</button>
-          <button class="view-btn" data-view="bar" title="Bar chart">Bar</button>
-          <button class="view-btn" data-view="pie" title="Pie chart">Pie</button>
+          <button class="view-btn" data-view="bar"   title="Bar chart">Bar</button>
+          <button class="view-btn" data-view="pie"   title="Pie chart">Pie</button>
           <button class="view-btn" data-view="table" title="Data table">Table</button>
         </div>
       </div>
 
-      <!-- Chart canvas (shown for Line and Bar views) -->
       <div class="chart-wrap" id="trends-chart-wrap">
         <canvas id="trends-chart"></canvas>
       </div>
 
-      <!-- Table view (shown for Table view) -->
       <div id="trends-table-wrap" class="hidden">
         <div class="trends-table-scroll">
           <table id="trends-table" class="trends-table">
@@ -58,9 +50,10 @@
         </div>
       </div>
 
+      <div id="trends-empty" class="empty-state hidden">No trend data yet — click <strong>↻ Refresh Data</strong> to seed the database.</div>
       <div id="trends-error" class="error hidden"></div>
 
-      <!-- ── AI Trend Summary ──────────────────────────────────────── -->
+      <!-- AI Trend Summary -->
       <div id="trend-ai-summary" class="trend-ai-summary hidden" aria-live="polite">
         <div class="trend-ai-summary-header">
           <span class="trend-ai-summary-icon">✦</span>
@@ -71,12 +64,35 @@
       </div>
     </section>
 
+    <!-- ── Domain Breakdown ───────────────────────────────────────── -->
+    <section class="card" id="section-domains">
+      <h2>Domain Breakdown</h2>
+      <p class="card-desc">Paper counts per application domain across all sources.</p>
+      <div class="chart-wrap domain-chart-wrap" id="domain-chart-wrap">
+        <canvas id="domain-chart"></canvas>
+      </div>
+      <div id="domain-empty" class="empty-state hidden">No domain data yet — click <strong>↻ Refresh Data</strong> to seed the database.</div>
+      <div id="domain-error" class="error hidden"></div>
+    </section>
+
     <!-- ── Papers Feed ────────────────────────────────────────── -->
     <section class="card" id="section-papers">
       <h2>Latest Papers &amp; Articles</h2>
       <p class="card-desc">Most recent Agentic AI papers from arXiv with LLM-generated summaries.</p>
-      <div class="papers-filter">
-        <label for="topic-filter" class="filter-label">Filter by topic:</label>
+
+      <!-- Domain filter pill bar -->
+      <div class="domain-filter-bar" id="domain-filter-bar" role="group" aria-label="Filter by domain">
+        <span class="filter-label">Domain:</span>
+        <div id="domain-pills" class="domain-pills"></div>
+      </div>
+
+      <!-- Subdomain + topic dropdowns -->
+      <div class="papers-filter" id="subdomain-filter-row">
+        <label for="subdomain-filter" class="filter-label">Subdomain:</label>
+        <select id="subdomain-filter" class="topic-select">
+          <option value="">All subdomains</option>
+        </select>
+        <label for="topic-filter" class="filter-label" style="margin-left:0.75rem">Topic:</label>
         <select id="topic-filter" class="topic-select">
           <option value="">All topics</option>
           <option value="agent_frameworks">Agent Frameworks</option>
@@ -91,10 +107,26 @@
           <option value="other">Other</option>
         </select>
       </div>
+
       <div id="papers-list" class="papers-list">
         <div class="loading">Loading papers…</div>
       </div>
       <div id="papers-error" class="error hidden"></div>
+
+      <!-- Summarise This View -->
+      <div class="summarise-section">
+        <button id="summarise-btn" class="btn-summarise">✦ Summarise this view</button>
+        <div id="summarise-box" class="summarise-box hidden" aria-live="polite">
+          <div class="summarise-header">
+            <span class="summarise-icon">✦</span>
+            <span class="summarise-label">View Summary</span>
+            <span id="summarise-status" class="summarise-status"></span>
+          </div>
+          <p id="summarise-text" class="summarise-text"></p>
+          <div id="summarise-datapoints" class="summarise-datapoints hidden"></div>
+        </div>
+        <div id="summarise-error" class="error hidden"></div>
+      </div>
     </section>
   </main>
 
@@ -102,13 +134,13 @@
     <span>Agentic AI Trends Dashboard · IBM Bob Hackathon</span>
   </footer>
 
-  <!-- ── Floating chat toggle button ──────────────────────────────────── -->
+  <!-- Floating chat FAB -->
   <button id="chat-fab" class="chat-fab" aria-label="Open AI assistant" title="Ask AI">
     <span class="chat-fab-icon">✦</span>
     <span class="chat-fab-label">Ask AI</span>
   </button>
 
-  <!-- ── Floating chat drawer ─────────────────────────────────────────── -->
+  <!-- Floating chat drawer -->
   <aside id="chat-drawer" class="chat-drawer" aria-label="AI Research Assistant" aria-hidden="true">
     <div class="chat-drawer-header">
       <div class="chat-drawer-title">
@@ -135,7 +167,6 @@
     </div>
   </aside>
 
-  <!-- Backdrop for mobile -->
   <div id="chat-backdrop" class="chat-backdrop hidden"></div>
 
   <script src="app.js"></script>

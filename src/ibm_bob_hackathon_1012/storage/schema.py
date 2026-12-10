@@ -16,7 +16,9 @@ CREATE TABLE IF NOT EXISTS articles (
 
 CREATE TABLE IF NOT EXISTS article_insights (
     article_id  VARCHAR PRIMARY KEY REFERENCES articles(id),
-    sentiment   DOUBLE NOT NULL,         -- -1.0 to +1.0
+    domain      VARCHAR NOT NULL DEFAULT 'other',     -- DomainLabel value
+    subdomain   VARCHAR NOT NULL DEFAULT 'other',     -- SubDomainLabel value
+    sentiment   DOUBLE NOT NULL,                      -- -1.0 to +1.0
     summary     VARCHAR NOT NULL
 );
 
