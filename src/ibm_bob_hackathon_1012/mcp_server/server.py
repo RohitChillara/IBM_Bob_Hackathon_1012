@@ -41,7 +41,7 @@ from ibm_bob_hackathon_1012.storage.queries import (
 
 class SearchArxivInput(BaseModel):
     query: str
-    max_results: int = 10
+    max_results: int = 3
 
 class QueryPapersInput(BaseModel):
     topic: str = ""
@@ -58,7 +58,7 @@ class QueryMentionsInput(BaseModel):
 # Tool implementations (pure Python, no LangChain dependency here)
 # ---------------------------------------------------------------------------
 
-_ARXIV_API = "http://export.arxiv.org/api/query"
+_ARXIV_API = "https://export.arxiv.org/api/query"
 _ARXIV_NS  = {
     "atom":   "http://www.w3.org/2005/Atom",
     "arxiv":  "http://arxiv.org/schemas/atom",
@@ -80,7 +80,7 @@ async def _search_arxiv(query: str, max_results: int = 10) -> str:
     }
 
     try:
-        async with httpx.AsyncClient(timeout=15.0) as client:
+        async with httpx.AsyncClient(timeout=15.0, follow_redirects=True) as client:
             resp = await client.get(_ARXIV_API, params=params)
             resp.raise_for_status()
     except httpx.HTTPError as e:
@@ -122,7 +122,9 @@ async def _search_arxiv(query: str, max_results: int = 10) -> str:
         )
 
         try:
-            article.insight = extract_insight(f"{title}\n\n{abstract}")
+            article.insight = extract_insight(article)
+            if article.insight is None:
+                continue
             insert_article(article)
             added.append({"title": title, "url": url})
         except Exception:
